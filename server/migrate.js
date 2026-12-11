@@ -208,6 +208,43 @@ export const MIGRATIONS = [
       addColumn(db, 'events', 'archived_at', 'INTEGER');
     },
   },
+
+  {
+    id: '011-section-capacity',
+    up(db) {
+      addColumn(db, 'sections', 'capacity', 'INTEGER');
+    },
+  },
+
+  {
+    id: '012-validity-windows',
+    up(db) {
+      addColumn(db, 'sections', 'valid_from', 'TEXT');
+      addColumn(db, 'sections', 'valid_until', 'TEXT');
+      addColumn(db, 'tickets', 'valid_from', 'TEXT');
+      addColumn(db, 'tickets', 'valid_until', 'TEXT');
+    },
+  },
+
+  {
+    id: '013-stations-and-client-ids',
+    up(db) {
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS stations (
+          id       INTEGER PRIMARY KEY AUTOINCREMENT,
+          event_id INTEGER NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+          name     TEXT NOT NULL COLLATE NOCASE,
+          UNIQUE (event_id, name)
+        );
+      `);
+      addColumn(db, 'scans', 'station_id', 'INTEGER REFERENCES stations(id) ON DELETE SET NULL');
+      addColumn(db, 'scans', 'client_id', 'TEXT');
+      db.exec(`
+        CREATE INDEX IF NOT EXISTS idx_scans_station ON scans(station_id);
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_scans_client_id ON scans(client_id) WHERE client_id IS NOT NULL;
+      `);
+    },
+  },
 ];
 
 /** Applies every not-yet-applied migration in order, each in its own transaction; returns the applied ids. */

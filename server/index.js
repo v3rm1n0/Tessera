@@ -15,6 +15,9 @@ import { dashboardRouter } from './routes/dashboard.js';
 import { historyRouter } from './routes/history.js';
 import { reportsRouter } from './routes/reports.js';
 import { scanRouter } from './routes/scan.js';
+import { stationsRouter } from './routes/stations.js';
+import { liveRouter } from './routes/live.js';
+import { codesImportRouter } from './routes/codes-import.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = path.join(__dirname, '..', 'public');
@@ -106,6 +109,9 @@ export function createApp({ healthCheck = () => db.prepare('SELECT 1').get() } =
   app.use('/api', historyRouter);
   app.use('/api', reportsRouter);
   app.use('/api', scanRouter);
+  app.use('/api', stationsRouter);
+  app.use('/api', liveRouter);
+  app.use('/api', codesImportRouter);
   // whatever is left under /api is a JSON 404, never the app shell
   app.use('/api', (req, res, next) => next(new HttpError(404, 'NOT_FOUND')));
 

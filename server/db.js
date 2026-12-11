@@ -74,11 +74,11 @@ export function verifyPassword(password, stored) {
   return expected.length === actual.length && timingSafeEqual(expected, actual);
 }
 
-/** Start of "today" for an event: its last reset time on the wall clock of its own time zone. */
-export function eventBoundary(eventId) {
+/** Start of the event's day that contains `now`: its last reset time on the wall clock of its own time zone. */
+export function eventBoundary(eventId, now = new Date()) {
   const ev = db.prepare('SELECT reset_time, timezone FROM events WHERE id = ?').get(eventId);
   if (!ev) return null;
-  return resetBoundary(ev.reset_time, new Date(), ev.timezone);
+  return resetBoundary(ev.reset_time, now, ev.timezone);
 }
 
 /**

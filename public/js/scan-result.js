@@ -13,6 +13,14 @@ export function undoActive(lastScan, now) {
   return Boolean(lastScan?.scanId) && now - lastScan.at < UNDO_WINDOW_MS;
 }
 
+/** Weekday plus HH:MM straight from a 'YYYY-MM-DDTHH:MM' wall string; no time zone is ever applied. */
+function wallTime(wall, locale) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}:\d{2})/.exec(wall || '');
+  if (!m) return '';
+  const day = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]));
+  return `${day.toLocaleDateString(locale, { weekday: 'short', timeZone: 'UTC' })} ${m[4]}`;
+}
+
 const summarize = (...bits) => bits.filter(Boolean).join(' · ');
 
 /** The error in the user's language when the server sent a known code, else its raw text. */
@@ -62,6 +70,31 @@ export function describeResult(result, { t, hasKey, locale, timeZone }) {
       add('detail', t('err.CODE_REVOKED'));
       add('uuid', r.uuid);
       return { kind: 'revoked', parts };
+
+    case 'FULL':
+      add('big', t('scan.full'));
+      add('holder', r.holder);
+      add('detail', r.section);
+      add('detail', t('scan.admitted', { admitted: r.admitted, capacity: r.capacity }));
+      add('uuid', r.uuid);
+      return { kind: 'full', icon: 'full', parts };
+
+    case 'NOT_YET_VALID':
+    case 'EXPIRED': {
+      const early = r.status === 'NOT_YET_VALID';
+      add('big', t(early ? 'scan.notYetValid' : 'scan.expired'));
+      add('holder', r.holder);
+      add('detail', r.section);
+      const edge = early ? wallTime(r.valid_from, locale) : wallTime(r.valid_until, locale);
+      if (edge) add('detail', t(early ? 'scan.validFrom' : 'scan.validUntil', { time: edge }));
+      add('uuid', r.uuid);
+      return { kind: early ? 'not-yet-valid' : 'expired', icon: early ? 'clock-not-yet' : 'clock-expired', parts };
+    }
+
+    case 'QUEUED':
+      add('big', t('scan.queued'));
+      add('detail', t('scan.queuedPending', { pending: r.pending }));
+      return { kind: 'queued', icon: 'queued', parts };
 
     case 'OFFLINE':
       add('big', t('scan.offline'));

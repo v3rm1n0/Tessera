@@ -9,6 +9,9 @@ import { canonicalTimeZone } from '../time.js';
 import { uniqueSheetName } from '../xlsx.js';
 import { emptySheetName, excelHeaders, normalizeLang } from '../i18n.js';
 import { requireName } from '../validate.js';
+import { parseCapacity } from '../checks/capacity.js';
+import { parseWindow } from '../checks/window.js';
+import { notifyEvent } from '../live.js';
 
 /** Event Admin functionality: sections, UUIDs and QR codes are managed exclusively by the event's admins. */
 export const eventsRouter = Router();
@@ -33,10 +36,23 @@ eventsRouter.patch('/events/:eventId', manage, requireEventAccess, requireWritab
   const next = { reset_time: req.event.reset_time, timezone: req.event.timezone, ...changes };
   db.prepare('UPDATE events SET reset_time = ?, timezone = ? WHERE id = ?').run(next.reset_time, next.timezone, req.event.id);
   audit(req, 'event.settings', { eventId: req.event.id, target: req.event.name, details: changes });
+  notifyEvent(req.event.id);
   res.json({ ...req.event, ...next });
 });
 
 const COLOR_RE = /^#[0-9a-f]{6}$/i;
+
+// the only section columns the feature parsers may set; their names go into SQL as-is
+const SECTION_EXTRAS = ['capacity', 'valid_from', 'valid_until'];
+
+/** Optional section settings from a create/edit body, as { column: value }. */
+export function sectionExtras(body) {
+  const extras = { ...parseCapacity(body), ...parseWindow(body) };
+  for (const column of Object.keys(extras)) {
+    if (!SECTION_EXTRAS.includes(column)) throw new Error(`unexpected section column: ${column}`);
+  }
+  return extras;
+}
 
 eventsRouter.post('/events/:eventId/sections', manage, requireEventAccess, requireWritable, (req, res) => {
   const name = requireName(req.body?.name);
@@ -45,11 +61,14 @@ eventsRouter.post('/events/:eventId/sections', manage, requireEventAccess, requi
     throw new HttpError(400, 'COLOR_INVALID');
   }
   const color = custom || pickSectionColor(req.event.id);
+  const extras = sectionExtras(req.body);
+  const columns = ['event_id', 'name', 'color', ...Object.keys(extras)];
   try {
-    const info = db.prepare('INSERT INTO sections (event_id, name, color) VALUES (?, ?, ?)')
-      .run(req.event.id, name, color);
+    const info = db.prepare(`INSERT INTO sections (${columns.join(', ')}) VALUES (${columns.map(() => '?').join(', ')})`)
+      .run(req.event.id, name, color, ...Object.values(extras));
     audit(req, 'section.create', { eventId: req.event.id, target: name });
-    res.status(201).json({ id: Number(info.lastInsertRowid), event_id: req.event.id, name, color });
+    notifyEvent(req.event.id);
+    res.status(201).json(db.prepare('SELECT * FROM sections WHERE id = ?').get(info.lastInsertRowid));
   } catch (e) {
     if (String(e.message).includes('UNIQUE')) {
       throw new HttpError(409, 'SECTION_EXISTS');
@@ -58,17 +77,21 @@ eventsRouter.post('/events/:eventId/sections', manage, requireEventAccess, requi
   }
 });
 
-/** Rename and/or recolor a section. */
+/** Rename, recolor or change the settings of a section. */
 eventsRouter.patch('/sections/:sectionId', manage, requireSectionAccess, requireWritable, (req, res) => {
   const { name, color } = req.body || {};
-  if (name === undefined && color === undefined) throw new HttpError(400, 'NOTHING_TO_UPDATE');
+  const extras = sectionExtras(req.body);
+  if (name === undefined && color === undefined && Object.keys(extras).length === 0) {
+    throw new HttpError(400, 'NOTHING_TO_UPDATE');
+  }
   const nextName = name === undefined ? req.section.name : requireName(name);
   if (color !== undefined && (typeof color !== 'string' || !COLOR_RE.test(color))) {
     throw new HttpError(400, 'COLOR_INVALID');
   }
   try {
-    db.prepare('UPDATE sections SET name = ?, color = ? WHERE id = ?')
-      .run(nextName, color ?? req.section.color, req.section.id);
+    const sets = ['name = ?', 'color = ?', ...Object.keys(extras).map(column => `${column} = ?`)];
+    db.prepare(`UPDATE sections SET ${sets.join(', ')} WHERE id = ?`)
+      .run(nextName, color ?? req.section.color, ...Object.values(extras), req.section.id);
   } catch (e) {
     if (String(e.message).includes('UNIQUE')) throw new HttpError(409, 'SECTION_EXISTS');
     throw e;
@@ -76,6 +99,7 @@ eventsRouter.patch('/sections/:sectionId', manage, requireSectionAccess, require
   if (nextName !== req.section.name) {
     audit(req, 'section.rename', { eventId: req.event.id, target: nextName, details: { from: req.section.name } });
   }
+  notifyEvent(req.event.id);
   res.json(db.prepare('SELECT * FROM sections WHERE id = ?').get(req.section.id));
 });
 
@@ -83,6 +107,7 @@ eventsRouter.delete('/sections/:sectionId', manage, requireSectionAccess, requir
   const tickets = db.prepare('SELECT COUNT(*) AS n FROM tickets WHERE section_id = ?').get(req.section.id).n;
   db.prepare('DELETE FROM sections WHERE id = ?').run(req.section.id);
   audit(req, 'section.delete', { eventId: req.event.id, target: req.section.name, details: { tickets } });
+  notifyEvent(req.event.id);
   res.json({ ok: true });
 });
 
@@ -92,6 +117,7 @@ eventsRouter.post('/sections/:sectionId/subsections', manage, requireSectionAcce
     const info = db.prepare('INSERT INTO subsections (section_id, name) VALUES (?, ?)')
       .run(req.section.id, name);
     audit(req, 'subsection.create', { eventId: req.event.id, target: name, details: { section: req.section.name } });
+    notifyEvent(req.event.id);
     res.status(201).json({ id: Number(info.lastInsertRowid), section_id: req.section.id, name });
   } catch (e) {
     if (String(e.message).includes('UNIQUE')) {
@@ -121,6 +147,7 @@ eventsRouter.patch('/subsections/:id', manage, (req, res) => {
       eventId: sub.event_id, target: name, details: { from: sub.name, section: sub.section },
     });
   }
+  notifyEvent(sub.event_id);
   res.json({ id: sub.id, section_id: sub.section_id, name });
 });
 
@@ -147,6 +174,7 @@ eventsRouter.delete('/subsections/:id', manage, (req, res) => {
     audit(req, 'subsection.delete', {
       eventId: sub.event_id, target: sub.name, details: { section: sub.section, tickets: Number(changes) },
     });
+    notifyEvent(sub.event_id);
     res.json({ ok: true, deleted_tickets: Number(changes) });
   } catch (e) {
     db.exec('ROLLBACK');
@@ -187,6 +215,7 @@ eventsRouter.post('/sections/:sectionId/tickets', manage, requireSectionAccess, 
     eventId: req.event.id, target: req.section.name,
     details: subsectionName ? { count, subsection: subsectionName } : { count },
   });
+  notifyEvent(req.event.id);
   res.status(201).json({ created: count, uuids });
 });
 

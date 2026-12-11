@@ -125,3 +125,50 @@ test("the client's undo window is the server's", async () => {
   const { UNDO_WINDOW_MS: serverWindow } = await import('../server/routes/scan.js');
   assert.equal(UNDO_WINDOW_MS, serverWindow);
 });
+
+test('FULL shows the section and admitted of capacity', () => {
+  const d = describe({ status: 'FULL', code: 'SECTION_FULL', uuid: UUID, section: 'VIP', holder: 'Anna Audio', capacity: 50, admitted: 50 });
+  assert.equal(d.kind, 'full');
+  assert.equal(d.icon, 'full');
+  assert.equal(d.scanId, undefined);
+  assert.deepEqual(texts(d), [
+    ['big', 'Full!'], ['holder', 'Anna Audio'], ['detail', 'VIP'], ['detail', '50 of 50 admitted'], ['uuid', UUID],
+  ]);
+});
+
+test('NOT_YET_VALID shows the opening wall time unchanged', () => {
+  const result = { status: 'NOT_YET_VALID', code: 'CODE_NOT_YET_VALID', uuid: UUID, section: 'VIP', valid_from: '2026-12-12T18:00', valid_until: '2026-12-12T23:00' };
+  const original = process.env.TZ;
+  try {
+    for (const tz of ['UTC', 'Pacific/Auckland', 'America/Los_Angeles']) {
+      process.env.TZ = tz;
+      const d = describe(result);
+      assert.equal(d.kind, 'not-yet-valid');
+      assert.equal(d.icon, 'clock-not-yet');
+      assert.equal(d.parts[0].text, 'Not valid yet');
+      assert.ok(texts(d).some(([, text]) => text === 'Valid from Sat 18:00'), tz);
+    }
+  } finally {
+    if (original === undefined) delete process.env.TZ; else process.env.TZ = original;
+  }
+});
+
+test('EXPIRED shows the closing time', () => {
+  const d = describe({ status: 'EXPIRED', code: 'CODE_EXPIRED', uuid: UUID, section: 'VIP', valid_from: '2026-12-12T18:00', valid_until: '2026-12-12T23:30' });
+  assert.equal(d.kind, 'expired');
+  assert.equal(d.icon, 'clock-expired');
+  assert.equal(d.parts[0].text, 'Expired!');
+  assert.ok(texts(d).some(([, text]) => text === 'Valid until Sat 23:30'));
+});
+
+test('QUEUED is not an OK kind and shows the pending count', () => {
+  const d = describe({ status: 'QUEUED', scanned_at: 1, pending: 3 });
+  assert.equal(d.kind, 'queued');
+  assert.equal(d.icon, 'queued');
+  assert.notEqual(d.kind, 'ok');
+  assert.equal(d.scanId, undefined);
+  assert.equal(d.parts[0].text, 'Queued, not verified');
+  assert.ok(texts(d).some(([, text]) => /3/.test(text)));
+  setLang('de');
+  assert.equal(describe({ status: 'QUEUED', pending: 1 }).parts[0].text, 'Eingereiht, nicht geprüft');
+});
