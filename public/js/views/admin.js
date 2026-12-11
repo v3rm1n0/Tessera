@@ -3,6 +3,7 @@ import { downloadFile } from '../download.js';
 import { editableName, passwordInput, notify, confirmDialog, loading } from '../ui.js';
 import { icon } from '../icons.js';
 import { generatePassword } from '../password.js';
+import { capacityInput } from '../capacity.js';
 import { el, state, currentEvent, refreshUser } from '../app.js';
 import { t, hasKey, dateLocale, getLang } from '../i18n.js';
 
@@ -260,6 +261,15 @@ function auditRow(item) {
       el('div', { class: 'muted small' }, meta)));
 }
 
+/** Input for a section's cap; left empty it means no limit. */
+function capacityField(value, placeholder) {
+  // a text field, because a number field reports gibberish as '' and that would clear the cap
+  return el('input', {
+    type: 'text', inputmode: 'numeric', autocomplete: 'off', value: String(value), class: 'capacity-input',
+    placeholder, 'aria-label': t('admin.capacityLabel'), title: t('admin.capacityHint'),
+  });
+}
+
 async function eventBlock(reload) {
   const event = currentEvent();
   if (!event) {
@@ -289,13 +299,16 @@ async function eventBlock(reload) {
   });
 
   const secName = el('input', { type: 'text', placeholder: t('admin.sectionNamePh'), 'aria-label': t('admin.sectionNamePh') });
-  const secForm = el('form', { class: 'inline-form' },
+  const secCapacity = capacityField('', t('admin.capacityPh'));
+  const secForm = el('form', { class: 'inline-form wrap' },
     secName,
+    secCapacity,
     el('button', { class: 'btn', type: 'submit' }, t('admin.createSection')));
   secForm.addEventListener('submit', async e => {
     e.preventDefault();
+    const capacity = capacityInput(secCapacity.value);
     try {
-      await api.post(`/api/events/${event.id}/sections`, { name: secName.value });
+      await api.post(`/api/events/${event.id}/sections`, { name: secName.value, ...(capacity === null ? {} : { capacity }) });
       reload();
     } catch (err) { notify(err); }
   });
@@ -320,6 +333,17 @@ async function eventBlock(reload) {
     });
     colorInput.addEventListener('change', async () => {
       try { await api.patch(`/api/sections/${s.id}`, { color: colorInput.value }); reload(); }
+      catch (err) { notify(err); }
+    });
+
+    const capacityBox = capacityField(s.capacity ?? '', t('admin.capacityNone'));
+    const capacityForm = el('form', { class: 'inline-form wrap mb-1' },
+      el('span', { class: 'muted small' }, t('admin.capacityLabel')),
+      capacityBox,
+      el('button', { class: 'btn secondary sm', type: 'submit' }, t('admin.capacitySave')));
+    capacityForm.addEventListener('submit', async e => {
+      e.preventDefault();
+      try { await api.patch(`/api/sections/${s.id}`, { capacity: capacityInput(capacityBox.value) }); reload(); }
       catch (err) { notify(err); }
     });
 
@@ -369,6 +393,7 @@ async function eventBlock(reload) {
             try { await api.del(`/api/sections/${s.id}`); reload(); } catch (err) { notify(err); }
           },
         }, t('common.delete'))),
+      capacityForm,
       el('div', { class: 'subcard direct' },
         el('div', { class: 'grow' },
           el('div', { class: 'title-sm' }, t('admin.noSubsection')),

@@ -2,6 +2,7 @@ import './env.mjs';
 import { test, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { startTestApp, OWNER_PASSWORD } from './helpers.mjs';
+import { capacityState, capacityPercent, capacityInput } from '../public/js/capacity.js';
 
 let app, owner, ev, gate2;
 
@@ -42,6 +43,7 @@ test('capacity 2 admits two then refuses with FULL, not recorded', async () => {
 
   const dash = await dashSection(s.id);
   assert.equal(dash.scans_today, 2);
+  assert.equal(dash.capacity, 2);
 });
 
 test('FULL names the holder when the ticket has one', async () => {
@@ -104,6 +106,7 @@ test('capacity validation', async () => {
   assert.equal((await ev.admin('PATCH', `/api/sections/${s.id}`, { capacity: null })).data.capacity, null);
   assert.equal((await ev.admin('PATCH', `/api/sections/${s.id}`, { capacity: 3 })).data.capacity, 3);
   assert.equal((await ev.admin('PATCH', `/api/sections/${s.id}`, { capacity: '' })).data.capacity, null);
+  assert.equal((await dashSection(s.id)).capacity, null);
 
   const none = await section();
   assert.equal(none.capacity, null);
@@ -119,3 +122,27 @@ test('lowering below the count blocks further entry', async () => {
   assert.equal(full.capacity, 2);
 });
 
+
+test('capacityState thresholds', () => {
+  assert.equal(capacityState(8, 10), 'ok');
+  assert.equal(capacityState(9, 10), 'high');
+  assert.equal(capacityState(10, 10), 'full');
+  assert.equal(capacityState(12, 10), 'full');
+  assert.equal(capacityState(3, null), 'none');
+  assert.equal(capacityState(0, 1), 'ok');
+});
+
+test('capacityPercent stays between 0 and 100', () => {
+  assert.equal(capacityPercent(3, 10), 30);
+  assert.equal(capacityPercent(12, 10), 100);
+  assert.equal(capacityPercent(0, 10), 0);
+  assert.equal(capacityPercent(5, null), 0);
+});
+
+test('capacityInput: empty clears, numbers go as numbers, gibberish goes as typed', () => {
+  assert.equal(capacityInput(''), null);
+  assert.equal(capacityInput('  '), null);
+  assert.equal(capacityInput(' 40 '), 40);
+  assert.equal(capacityInput('1.5'), 1.5);
+  assert.equal(capacityInput('abc'), 'abc');
+});

@@ -296,6 +296,19 @@ button.row:hover { background: var(--color-background-card); }
 }
 .chip strong { color: var(--color-text-primary); }
 
+/* "admitted / capacity" under a dashboard row */
+.capacity { margin-top: var(--spacing-1-5); font-size: var(--font-size-sm); color: var(--color-text-secondary); }
+.capacity-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--spacing-2); }
+.capacity-track {
+  height: 6px; margin-top: var(--spacing-1); border-radius: var(--radius-full);
+  background: var(--color-border); overflow: hidden;
+}
+.capacity-fill { height: 100%; background: var(--color-accent); border-radius: inherit; }
+.capacity-high .capacity-fill { background: var(--color-warning); }
+.capacity-full .capacity-fill { background: var(--color-error); }
+.capacity-full .capacity-line > span:first-child { color: var(--color-text-primary); font-weight: var(--font-weight-semibold); }
+.inline-form input.capacity-input { flex: 0 1 160px; min-width: 110px; }
+
 /* section cards with nested subsection cards */
 .grow { flex: 1; min-width: 0; }
 .section-cards { display: flex; flex-direction: column; gap: var(--spacing-3); margin-top: var(--spacing-3); }
