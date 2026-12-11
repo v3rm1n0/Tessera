@@ -32,7 +32,7 @@ export function editableName({ tag = 'div', attrs = {}, name, onSave, label = t(
         text.textContent = value;
         close();
       } catch (err) {
-        alert(err.message || String(err));
+        notify(err);
         save.disabled = false;
         input.focus();
       }
@@ -57,4 +57,44 @@ export function passwordInput({ placeholder, label = t('admin.generatePassword')
     input.select();
   });
   return { input, generate };
+}
+
+let toastHost = null;
+
+/** A message that fades on its own: `notify(err)` for failures, `notify(text, 'success')` for confirmations. */
+export function notify(message, kind = 'error') {
+  const text = typeof message === 'string' ? message : (message?.message || String(message));
+  if (!toastHost?.isConnected) {
+    toastHost = el('div', { class: 'toasts', 'aria-live': 'polite' });
+    document.body.append(toastHost);
+  }
+  const toast = el('div', { class: `toast ${kind}`, role: kind === 'error' ? 'alert' : 'status' }, text);
+  toastHost.append(toast);
+  setTimeout(() => toast.remove(), kind === 'error' ? 6000 : 3000);
+}
+
+/** The themed replacement for window.confirm: resolves true when the person confirms. */
+export function confirmDialog(message, { danger = true } = {}) {
+  return new Promise(resolve => {
+    const ok = el('button', { class: `btn ${danger ? 'danger' : ''}`, type: 'button' }, t('common.confirm'));
+    const cancel = el('button', { class: 'btn secondary', type: 'button' }, t('common.cancel'));
+    const dialog = el('dialog', { class: 'confirm' }, el('p', {}, message), el('div', { class: 'actions' }, cancel, ok));
+    const done = value => { dialog.close(); dialog.remove(); resolve(value); };
+    ok.addEventListener('click', () => done(true));
+    cancel.addEventListener('click', () => done(false));
+    dialog.addEventListener('cancel', e => { e.preventDefault(); done(false); });
+    document.body.append(dialog);
+    dialog.showModal();
+    cancel.focus();
+  });
+}
+
+/** Placeholder shown while a view waits for its data. */
+export function loading() {
+  return el('div', { class: 'loading', role: 'status' }, t('common.loading'));
+}
+
+/** The logo mark followed by the product name. */
+export function brandMark(tag = 'span') {
+  return el(tag, { class: 'brand-mark' }, icon('logo'), 'Tessera');
 }
