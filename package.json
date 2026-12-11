@@ -13,7 +13,8 @@
     "backup": "node server/backup.js",
     "vendor": "node scripts/sync-vendor.mjs",
     "test": "node --test test/*.test.mjs",
-    "test:browser": "node test/browser/ui-check.mjs"
+    "test:browser": "node test/browser/ui-check.mjs",
+    "release": "bash scripts/release.sh"
   },
   "engines": {
     "node": ">=24"

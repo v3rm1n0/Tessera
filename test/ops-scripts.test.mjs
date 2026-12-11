@@ -9,7 +9,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { MIGRATIONS } from '../server/migrate.js';
 
 const ROOT = new URL('..', import.meta.url).pathname;
-const SCRIPTS = ['deploy/migrate.sh', 'deploy/update.sh'];
+const SCRIPTS = ['deploy/migrate.sh', 'deploy/update.sh', 'scripts/release.sh'];
 const MIGRATE = path.join(ROOT, 'deploy/migrate.sh');
 const UPDATE = path.join(ROOT, 'deploy/update.sh');
 
@@ -223,4 +223,101 @@ test('update.sh refuses a malformed tag before using it', () => {
   const both = run(UPDATE, ['--rollback', 'v1.2.3'], { env: { PATH } });
   assert.equal(both.code, 2, both.out);
   assert.ok(!fs.existsSync(log), 'no download');
+});
+
+const GIT_ENV = {
+  GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1',
+  GIT_AUTHOR_NAME: 'Test', GIT_AUTHOR_EMAIL: 'test@example.invalid',
+  GIT_COMMITTER_NAME: 'Test', GIT_COMMITTER_EMAIL: 'test@example.invalid',
+};
+
+function git(cwd, ...args) {
+  const result = spawnSync('git', args, { cwd, encoding: 'utf8', env: { ...process.env, ...GIT_ENV } });
+  assert.equal(result.status, 0, `git ${args.join(' ')}: ${result.stderr}`);
+  return result.stdout.trim();
+}
+
+/** A repo on main, in sync with a local bare "origin", holding a copy of release.sh and a `bun` shim. */
+function releaseRepo() {
+  const dir = fresh();
+  const origin = path.join(dir, 'origin.git');
+  const repo = path.join(dir, 'repo');
+  git(dir, 'init', '-q', '--bare', '-b', 'main', origin);
+  git(dir, 'init', '-q', '-b', 'main', repo);
+  fs.mkdirSync(path.join(repo, 'scripts'));
+  fs.copyFileSync(path.join(ROOT, 'scripts/release.sh'), path.join(repo, 'scripts/release.sh'));
+  fs.writeFileSync(path.join(repo, 'package.json'),
+    '{\n  "name": "fixture",\n  "version": "1.5.0",\n  "scripts": {\n    "test": "true"\n  }\n}\n');
+  git(repo, 'add', '.');
+  git(repo, 'commit', '-q', '-m', 'chore: initial');
+  git(repo, 'remote', 'add', 'origin', origin);
+  git(repo, 'push', '-q', 'origin', 'main');
+  const bunLog = path.join(dir, 'bun.log');
+  const bin = shim(path.join(dir, 'bin'), 'bun', `echo "$*" >> ${JSON.stringify(bunLog)}`);
+  const release = (args, input = '') => run(path.join(repo, 'scripts/release.sh'), args, {
+    cwd: repo, input, env: { ...GIT_ENV, PATH: `${bin}:${process.env.PATH}` },
+  });
+  return { repo, origin, bunLog, release };
+}
+
+test('release.sh refuses off main', () => {
+  const { repo, bunLog, release } = releaseRepo();
+  git(repo, 'switch', '-q', '-c', 'feature');
+  const { code, out } = release(['patch']);
+  assert.notEqual(code, 0);
+  assert.match(out, /on main/);
+  assert.ok(!fs.existsSync(bunLog), 'no install or tests ran');
+});
+
+test('release.sh refuses a dirty tree, an unpushed main, and an existing tag', () => {
+  const { repo, release } = releaseRepo();
+
+  fs.writeFileSync(path.join(repo, 'stray.txt'), 'x');
+  let result = release(['patch']);
+  assert.notEqual(result.code, 0);
+  assert.match(result.out, /not clean/);
+  fs.rmSync(path.join(repo, 'stray.txt'));
+
+  git(repo, 'commit', '-q', '--allow-empty', '-m', 'chore: local only');
+  result = release(['patch']);
+  assert.notEqual(result.code, 0);
+  assert.match(result.out, /origin\/main/);
+  git(repo, 'push', '-q', 'origin', 'main');
+
+  git(repo, 'tag', 'v1.5.1');
+  result = release(['patch']);
+  assert.notEqual(result.code, 0);
+  assert.match(result.out, /v1\.5\.1 already exists/);
+});
+
+test('release.sh refuses a bad version argument', () => {
+  const { release } = releaseRepo();
+  for (const arg of ['feature', '1.6', '1.6.0.1', 'v1.6.0', '01.6.0']) {
+    const { code, out } = release([arg]);
+    assert.equal(code, 2, `${arg}: ${out}`);
+  }
+  assert.equal(release([]).code, 2);
+  for (const arg of ['1.5.0', '1.4.9']) {
+    const { code, out } = release([arg]);
+    assert.notEqual(code, 0, arg);
+    assert.match(out, /greater than 1\.5\.0/, arg);
+  }
+});
+
+test('release.sh --dry-run installs and tests but changes nothing', () => {
+  const { repo, origin, bunLog, release } = releaseRepo();
+  const head = git(repo, 'rev-parse', 'HEAD');
+  const packageJson = fs.readFileSync(path.join(repo, 'package.json'), 'utf8');
+
+  const { code, out } = release(['--dry-run', 'minor']);
+  assert.equal(code, 0, out);
+  assert.match(out, /1\.5\.0 -> 1\.6\.0/);
+  assert.match(out, /chore: bump version to 1\.6\.0/);
+  assert.deepEqual(fs.readFileSync(bunLog, 'utf8').trim().split('\n'), ['install --frozen-lockfile', 'run test']);
+
+  assert.equal(git(repo, 'rev-parse', 'HEAD'), head);
+  assert.equal(fs.readFileSync(path.join(repo, 'package.json'), 'utf8'), packageJson);
+  assert.equal(git(repo, 'tag', '--list'), '');
+  assert.equal(git(origin, 'rev-parse', 'main'), head);
+  assert.equal(git(origin, 'tag', '--list'), '');
 });
