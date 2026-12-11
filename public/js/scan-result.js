@@ -93,12 +93,15 @@ export function describeResult(result, { t, hasKey, locale, timeZone }) {
 
     case 'QUEUED':
       add('big', t('scan.queued'));
+      add('uuid', r.scanned_code);
+      if (r.scanned_at) add('detail', t('queue.capturedAt', { time: formatInZone(r.scanned_at, CLOCK, timeZone, locale) }));
+      add('detail', t('scan.offlineHint'));
       add('detail', t('scan.queuedPending', { pending: r.pending }));
       return { kind: 'queued', icon: 'queued', parts };
 
-    case 'OFFLINE':
+    case 'OFFLINE': // only when this device cannot queue the scan
       add('big', t('scan.offline'));
-      add('detail', t('scan.offlineHint'));
+      add('detail', t('scan.notQueuedHint'));
       return { kind: 'offline', parts };
 
     default: // ERROR, and anything the client does not know: shown, never a crash

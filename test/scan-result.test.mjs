@@ -68,7 +68,7 @@ test('a lost connection is its own result and says the scan was not recorded', (
   const d = describe({ status: 'OFFLINE' });
   assert.equal(d.kind, 'offline');
   assert.equal(d.scanId, undefined);
-  assert.deepEqual(texts(d), [['big', 'No connection'], ['detail', 'The scan was not recorded. Check the connection and scan again.']]);
+  assert.deepEqual(texts(d), [['big', 'No connection'], ['detail', 'This device cannot keep scans offline. The scan was not recorded. Check the connection and scan again.']]);
 });
 
 test('unknown statuses are shown as errors rather than crashing the scanner', () => {
@@ -171,4 +171,15 @@ test('QUEUED is not an OK kind and shows the pending count', () => {
   assert.ok(texts(d).some(([, text]) => /3/.test(text)));
   setLang('de');
   assert.equal(describe({ status: 'QUEUED', pending: 1 }).parts[0].text, 'Eingereiht, nicht geprüft');
+});
+
+test('QUEUED names the code and its capture time in the event zone', () => {
+  const d = describe({ status: 'QUEUED', scanned_code: UUID, scanned_at: Date.UTC(2026, 11, 11, 18, 4, 5), pending: 2 });
+  assert.deepEqual(texts(d), [
+    ['big', 'Queued, not verified'],
+    ['uuid', UUID],
+    ['detail', 'Captured at 19:04:05'],
+    ['detail', 'Scans are queued on this device and uploaded once the connection is back.'],
+    ['detail', '2 scans waiting to upload'],
+  ]);
 });

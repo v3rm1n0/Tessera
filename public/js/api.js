@@ -1,7 +1,13 @@
 import { activeToken } from './session.js';
 import { t, hasKey } from './i18n.js';
+import { clockOffset } from './queue-logic.js';
 
 export const DEFAULT_TIMEOUT_MS = 15_000;
+
+let offset = 0;
+
+/** Server clock minus this device's clock, from the last successful response (0 before the first). */
+export const serverClockOffset = () => offset;
 
 /** Prefers the translation of the server's error code, then the server's own text. */
 export function errorMessage(data, status) {
@@ -62,6 +68,8 @@ async function request(method, url, body, options = {}) {
       err.code = data?.code;
       throw err;
     }
+    const date = res.headers?.get?.('Date');
+    if (date) offset = clockOffset(date, Date.now());
     return data;
   } finally {
     clearTimeout(timer);
