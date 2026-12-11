@@ -416,6 +416,16 @@ export const dict = {
     'import.reason.UUID_OTHER_SECTION': 'Der Code gehört zu einer anderen Abteilung oder Unterabteilung',
 
     // --- event clone ---
+    'clone.action': 'Kopieren',
+    'clone.title': 'Event „{event}" kopieren',
+    'clone.defaultName': '{event} (Kopie)',
+    'clone.name': 'Name der Kopie',
+    'clone.assignments': 'Kontozuweisungen mitkopieren',
+    'clone.notice': 'Kopiert werden Abteilungen mit Kapazität, Unterabteilungen, die Einlasskarte, Reset-Zeit und Zeitzone sowie die Stationen. Codes, Scans und der Zeitraum werden nicht kopiert. Die Gültigkeitszeiten („Gültig ab“/„Gültig bis“) werden ebenfalls nicht kopiert und müssen in der Kopie neu gesetzt werden.',
+    'clone.submit': 'Kopie anlegen',
+    'clone.done': 'Kopie „{event}" angelegt.',
+    'clone.windowsReset': 'Gültigkeitszeiten bitte neu setzen.',
+    'audit.event.clone': 'Event kopiert',
 
   },
   en: {
@@ -833,6 +843,16 @@ export const dict = {
     'import.reason.UUID_OTHER_SECTION': 'The code belongs to another section or subsection',
 
     // --- event clone ---
+    'clone.action': 'Copy',
+    'clone.title': 'Copy event "{event}"',
+    'clone.defaultName': '{event} (copy)',
+    'clone.name': 'Name of the copy',
+    'clone.assignments': 'Also copy the account assignments',
+    'clone.notice': 'Sections with their capacity, subsections, the admission card, the reset time and time zone, and the stations are copied. Codes, scans and the event dates are not. Validity windows ("Valid from"/"Valid until") are not copied either and must be set again in the copy.',
+    'clone.submit': 'Create copy',
+    'clone.done': 'Copy "{event}" created.',
+    'clone.windowsReset': 'Set the validity windows again.',
+    'audit.event.clone': 'Event copied',
 
   },
 };
