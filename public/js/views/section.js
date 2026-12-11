@@ -1,9 +1,12 @@
 import { api } from '../api.js';
-import { el } from '../app.js';
+import { el, currentEvent } from '../app.js';
 import { t, dateLocale } from '../i18n.js';
+import { formatInZone } from '../time-format.js';
+import { loading } from '../ui.js';
 
 /** Detail view of a section: list of double-scanned codes with their UUIDs. */
 export async function renderSectionDetail(content, sectionId) {
+  content.replaceChildren(loading());
   let data;
   try {
     data = await api.get(`/api/sections/${sectionId}/doubles`);
@@ -13,7 +16,7 @@ export async function renderSectionDetail(content, sectionId) {
   }
 
   content.replaceChildren(
-    el('button', { class: 'btn secondary sm', onclick: () => history.back() }, t('common.back')),
+    el('button', { class: 'btn secondary sm', type: 'button', onclick: () => { location.hash = '#/dashboard'; } }, t('common.back')),
     el('div', { class: 'section-head' },
       el('h2', {}, t('section.doublesHead', { name: data.section.name }))),
     data.doubles.length === 0
@@ -22,9 +25,9 @@ export async function renderSectionDetail(content, sectionId) {
           data.doubles.map(d =>
             el('div', { class: 'row' },
               el('div', { class: 'grow' },
-                el('div', { class: 'sub', style: 'font-size:14px' }, d.uuid),
-                el('div', { class: 'muted', style: 'font-size:12.5px' },
+                el('div', { class: 'sub' }, d.uuid),
+                el('div', { class: 'muted small' },
                   d.subsection ? `${d.subsection} · ` : '',
-                  t('section.lastAt', { time: new Date(d.last_attempt_at).toLocaleTimeString(dateLocale()) }))),
+                  t('section.lastAt', { time: formatInZone(d.last_attempt_at, { timeStyle: 'medium' }, currentEvent()?.timezone || undefined, dateLocale()) }))),
               el('span', { class: 'badge warn' }, t('section.attempts', { n: d.attempts }))))));
 }

@@ -3,6 +3,7 @@ import { el, currentEvent } from '../app.js';
 import { t, dateLocale } from '../i18n.js';
 import { barHeights } from '../bars.js';
 import { formatInZone } from '../time-format.js';
+import { loading } from '../ui.js';
 
 const CHART_PX = 64;
 const HOUR_MS = 3_600_000;
@@ -15,6 +16,7 @@ export async function renderHistory(content) {
     content.replaceChildren(el('div', { class: 'empty' }, t('dash.noEvent')));
     return;
   }
+  content.replaceChildren(loading());
   let data;
   try {
     data = await api.get(`/api/events/${event.id}/history`);
@@ -42,7 +44,7 @@ function dayCard(day, zone) {
       el('div', {},
         el('div', { class: 'title' },
           format(day.start, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }, zone)),
-        el('div', { class: 'muted', style: 'font-size:12.5px' },
+        el('div', { class: 'muted small' },
           `${format(day.start, time, zone)} – ${format(day.end, time, zone)}`)),
       el('div', { class: 'day-totals' },
         el('div', {}, t('history.scansTotal', { n: day.ok })),
@@ -55,7 +57,7 @@ function dayCard(day, zone) {
     day.sections.length > 0
       ? el('div', { class: 'chips' }, day.sections.map(s =>
           el('span', { class: 'chip' },
-            el('span', { class: 'color-dot', style: `background:${s.color};display:inline-block;margin-right:4px` }),
+            el('span', { class: 'color-dot chip-dot', style: `background:${s.color}` }),
             `${s.name} `, el('strong', {}, String(s.ok)), s.doubles > 0 ? ` · ${s.doubles}×` : '')))
       : null);
 }

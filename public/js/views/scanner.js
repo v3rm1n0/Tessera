@@ -258,7 +258,7 @@ export async function renderScanner(content) {
   function showResult(r) {
     clearTimeout(resultTimer);
     const d = describeResult(r, { t, hasKey, locale: dateLocale(), timeZone: currentEvent()?.timezone || undefined });
-    const box = el('div', { class: `scan-result ${d.kind}` },
+    const box = el('div', { class: `scan-result ${d.kind}`, role: 'alert' },
       ...d.parts.map(p => el('div', { class: p.cls }, p.text)),
       el('div', { class: 'tap' }, t('scan.tap')));
     box.addEventListener('click', dismiss);

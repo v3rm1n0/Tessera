@@ -1,6 +1,7 @@
 import { api } from '../api.js';
 import { el } from '../app.js';
 import { t } from '../i18n.js';
+import { notify } from '../ui.js';
 
 const field = (label, input) => el('label', { class: 'field' }, el('span', {}, label), input);
 
@@ -9,13 +10,13 @@ export async function renderAccount(content) {
   const current = el('input', { type: 'password', autocomplete: 'current-password', required: '' });
   const next = el('input', { type: 'password', autocomplete: 'new-password', required: '', minlength: '8' });
   const repeat = el('input', { type: 'password', autocomplete: 'new-password', required: '' });
-  const message = el('div', { style: 'margin-top:12px;font-size:13.5px', role: 'status' });
+  const message = el('div', { class: 'notice-inline', role: 'status' });
   const submit = el('button', { class: 'btn', type: 'submit' }, t('account.changePassword'));
   const form = el('form', {},
     field(t('account.current'), current),
     field(t('account.new'), next),
     field(t('account.repeat'), repeat),
-    el('p', { class: 'muted', style: 'font-size:12.5px;margin-top:0' }, t('account.hint')),
+    el('p', { class: 'muted small' }, t('account.hint')),
     submit, message);
 
   function show(text, isError) {
@@ -31,7 +32,7 @@ export async function renderAccount(content) {
     try {
       await api.post('/api/me/password', { current: current.value, next: next.value });
       form.reset();
-      show(t('account.saved'), false);
+      notify(t('account.saved'), 'success');
     } catch (err) {
       show(err.message, true);
     } finally {
@@ -40,7 +41,7 @@ export async function renderAccount(content) {
   });
 
   content.replaceChildren(
-    el('div', { class: 'card', style: 'max-width:440px' },
-      el('div', { class: 'label', style: 'margin-bottom:12px' }, t('account.changePassword')),
+    el('div', { class: 'card narrow' },
+      el('div', { class: 'label mb-2' }, t('account.changePassword')),
       form));
 }

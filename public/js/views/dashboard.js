@@ -1,6 +1,7 @@
 import { api } from '../api.js';
 import { el, state, currentEvent } from '../app.js';
 import { t, dateLocale } from '../i18n.js';
+import { loading } from '../ui.js';
 
 export async function renderDashboard(content) {
   const event = currentEvent();
@@ -10,8 +11,10 @@ export async function renderDashboard(content) {
     return;
   }
 
-  const container = el('div', {});
+  const container = el('div', {}, loading());
   content.replaceChildren(container);
+  let shown = '';   // what is on screen; an unchanged answer must not redraw (it would drop focus and scroll)
+  let footer = null;
 
   async function load() {
     let data;
@@ -22,6 +25,13 @@ export async function renderDashboard(content) {
       return;
     }
 
+    const fingerprint = JSON.stringify([data.sections, data.total_sections, data.total_scans_today]);
+    if (fingerprint === shown && footer) {
+      footer.textContent = footerText(data);
+      return;
+    }
+    shown = fingerprint;
+    footer = el('p', { class: 'muted small mt-2' }, footerText(data));
     container.replaceChildren(
       el('div', { class: 'cards' },
         el('div', { class: 'card' },
@@ -44,14 +54,15 @@ export async function renderDashboard(content) {
                   ? el('span', { class: 'badge warn', title: t('dash.doubleTitle') }, String(s.doubles_today))
                   : null,
                 el('span', {
-                  class: 'badge', title: t('dash.scansTodayTitle'),
-                  style: `background:${s.color}22;color:${s.color};border-color:${s.color}`,
+                  class: 'badge count', title: t('dash.scansTodayTitle'),
+                  style: `--badge-color:${s.color}`,
                 }, String(s.scans_today))))),
-      el('p', { class: 'muted', style: 'font-size:12.5px;margin-top:14px' },
-        t('dash.resetFooter', {
-          time: data.event.reset_time, zone: data.event.timezone || 'server', now: clock(data.event.timezone),
-        })));
+      footer);
   }
+
+  const footerText = data => t('dash.resetFooter', {
+    time: data.event.reset_time, zone: data.event.timezone || 'server', now: clock(data.event.timezone),
+  });
 
   await load();
   const timer = setInterval(load, 15000);
