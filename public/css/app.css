@@ -264,6 +264,9 @@ button.row:hover { background: var(--color-background-card); }
 .editable-form { flex: 1; }
 .editable .btn-icon { opacity: 0.55; }
 .editable:hover .btn-icon, .editable .btn-icon:focus-visible { opacity: 1; }
+/* while a station is renamed its form needs the whole row */
+.station-row:has(.editable-form) > .btn.danger { display: none; }
+.station-row .editable-form, .station-row .editable-form input { min-width: 0; }
 
 /* scan log */
 .log-row { display: grid; grid-template-columns: 11.5em 8em 1fr minmax(6em, auto); gap: var(--spacing-3); align-items: center; padding: var(--spacing-2) var(--spacing-4); background: var(--color-background-surface); border-bottom: 1px solid var(--color-border); font-size: var(--font-size-base); }
