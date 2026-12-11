@@ -6,11 +6,13 @@ import { loadVendor } from '../vendor.js';
 import { saveBlob } from '../download.js';
 import { safeName, filterTickets, scopeOptions, exportZip, exportPdf } from '../card-export.js';
 import { t, getLang } from '../i18n.js';
+import { notify, loading } from '../ui.js';
 
 const PLACEHOLDER_UUID = '00000000-0000-4000-8000-000000000000';
 
 /** Admission-card editor (EVENT_ADMIN): defined once per event, exported as PNGs in a ZIP per ticket. */
 export async function renderCardEditor(content, eventId) {
+  content.replaceChildren(loading());
   let cfg;
   try {
     [cfg] = await Promise.all([
@@ -54,8 +56,7 @@ export async function renderCardEditor(content, eventId) {
   titleInput.addEventListener('input', preview);
   textInput.addEventListener('input', preview);
 
-  const boldBtn = el('button', { type: 'button', class: 'btn secondary sm', title: t('card.boldTitle') }, 'F');
-  boldBtn.style.fontWeight = '800';
+  const boldBtn = el('button', { type: 'button', class: 'btn secondary sm bold-btn', title: t('card.boldTitle'), 'aria-label': t('card.boldTitle') }, 'F');
   boldBtn.addEventListener('click', () => {
     const start = textInput.selectionStart;
     const end = textInput.selectionEnd;
@@ -67,16 +68,16 @@ export async function renderCardEditor(content, eventId) {
     preview();
   });
 
-  const saveBtn = el('button', { class: 'btn' }, t('card.save'));
+  const saveBtn = el('button', { class: 'btn', type: 'button' }, t('card.save'));
   saveBtn.addEventListener('click', async () => {
     saveBtn.disabled = true;
     try {
       await api.put(`/api/events/${eventId}/card`, { title: titleInput.value, text: textInput.value });
       cfg.title = titleInput.value;
       cfg.text = textInput.value;
-      saveBtn.textContent = t('card.saved');
-      setTimeout(() => { saveBtn.textContent = t('card.save'); saveBtn.disabled = false; }, 1200);
-    } catch (err) { alert(err.message); saveBtn.disabled = false; }
+      notify(t('card.saved'), 'success');
+    } catch (err) { notify(err); }
+    saveBtn.disabled = false;
   });
 
   async function loadBackdrop() {
@@ -100,12 +101,12 @@ export async function renderCardEditor(content, eventId) {
   }
 
   const fileInput = el('input', {
-    type: 'file', accept: 'image/png,image/jpeg,image/webp', style: 'display:none',
+    type: 'file', accept: 'image/png,image/jpeg,image/webp', hidden: '',
   });
   fileInput.addEventListener('change', async () => {
     const file = fileInput.files[0];
     if (!file) return;
-    if (file.size > 8 * 1024 * 1024) { alert(t('card.tooLarge')); fileInput.value = ''; return; }
+    if (file.size > 8 * 1024 * 1024) { notify(t('card.tooLarge')); fileInput.value = ''; return; }
     try {
       const res = await fetch(`/api/events/${eventId}/card/backdrop`, {
         method: 'POST',
@@ -114,28 +115,27 @@ export async function renderCardEditor(content, eventId) {
       });
       if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || t('card.uploadFailed'));
       cfg.has_backdrop = true;
-      removeBtn.style.display = '';
+      removeBtn.hidden = false;
       loadBackdrop();
-    } catch (err) { alert(err.message); }
+    } catch (err) { notify(err); }
     fileInput.value = '';
   });
 
-  const uploadBtn = el('button', { class: 'btn secondary' }, t('card.chooseBackdrop'));
+  const uploadBtn = el('button', { class: 'btn secondary', type: 'button' }, t('card.chooseBackdrop'));
   uploadBtn.addEventListener('click', () => fileInput.click());
   const removeBtn = el('button', {
-    class: 'btn secondary sm',
-    style: cfg.has_backdrop ? '' : 'display:none',
+    class: 'btn secondary sm', type: 'button', hidden: cfg.has_backdrop ? null : '',
   }, t('card.removeBackdrop'));
   removeBtn.addEventListener('click', async () => {
     try {
       await api.del(`/api/events/${eventId}/card/backdrop`);
-      cfg.has_backdrop = false; backdropImg = null; removeBtn.style.display = 'none'; preview();
-    } catch (err) { alert(err.message); }
+      cfg.has_backdrop = false; backdropImg = null; removeBtn.hidden = true; preview();
+    } catch (err) { notify(err); }
   });
 
-  const progress = el('span', { class: 'muted', style: 'font-size:13px' });
+  const progress = el('span', { class: 'muted small', role: 'status' });
 
-  const singleBtn = el('button', { class: 'btn secondary' }, t('card.previewPng'));
+  const singleBtn = el('button', { class: 'btn secondary', type: 'button' }, t('card.previewPng'));
   singleBtn.addEventListener('click', () => {
     const off = document.createElement('canvas');
     off.width = CARD_W; off.height = CARD_H;
@@ -146,11 +146,8 @@ export async function renderCardEditor(content, eventId) {
     off.toBlob(blob => saveBlob(blob, `${t('card.fileOne')}-${safeName(cfg.event)}-${t('card.previewSuffix')}.png`), 'image/png');
   });
 
-  const xlsxCheckbox = el('input', { type: 'checkbox', id: 'incl-xlsx', style: 'width:auto;margin:0' });
-  const xlsxLabel = el('label', {
-    for: 'incl-xlsx',
-    style: 'display:flex;align-items:center;gap:8px;margin:0;color:var(--color-text-primary);cursor:pointer;font-size:13.5px',
-  }, xlsxCheckbox, t('card.inclXlsx'));
+  const xlsxCheckbox = el('input', { type: 'checkbox' });
+  const xlsxLabel = el('label', { class: 'checkbox-label' }, xlsxCheckbox, t('card.inclXlsx'));
 
   // what to export: everything, one section (with its subsections), or one subsection
   const options = scopeOptions(cfg.groups || []);
@@ -168,14 +165,14 @@ export async function renderCardEditor(content, eventId) {
     el('option', { value: 'zip' }, t('card.formatZip')),
     el('option', { value: 'pdf' }, t('card.formatPdf')));
 
-  const bulkBtn = el('button', { class: 'btn' });
+  const bulkBtn = el('button', { class: 'btn', type: 'button' });
   function labelBulk() {
     const option = chosen();
     const pdf = formatSelect.value === 'pdf';
     bulkBtn.textContent = cfg.total_tickets === 0 ? t('card.noUuids')
       : option ? t(pdf ? 'card.exportScopePdf' : 'card.exportScope', { n: option.count })
         : t(pdf ? 'card.exportAllPdf' : 'card.exportAll', { n: cfg.total_tickets });
-    xlsxLabel.style.display = pdf ? 'none' : 'flex'; // the code lists belong in the ZIP
+    xlsxLabel.hidden = pdf; // the code lists belong in the ZIP
   }
   labelBulk();
   bulkBtn.disabled = cfg.total_tickets === 0;
@@ -237,7 +234,7 @@ export async function renderCardEditor(content, eventId) {
         progress.textContent = t('card.cancelled');
       } else {
         progress.textContent = '';
-        alert(err.message);
+        notify(err);
       }
     } finally {
       setBusy(false);
@@ -246,27 +243,27 @@ export async function renderCardEditor(content, eventId) {
   });
 
   content.replaceChildren(
-    el('button', { class: 'btn secondary sm', onclick: () => history.back() }, t('common.back')),
+    el('button', { class: 'btn secondary sm', type: 'button', onclick: () => { location.hash = '#/admin'; } }, t('common.back')),
     el('div', { class: 'section-head' }, el('h2', {}, t('card.heading', { name: cfg.event }))),
     el('div', { class: 'card-editor' },
       el('div', { class: 'card-controls' },
         el('label', { class: 'field' }, el('span', {}, t('card.title')), titleInput),
         el('div', { class: 'field' },
-          el('div', { style: 'display:flex;align-items:center;gap:8px;margin-bottom:5px' },
-            el('span', { style: 'margin:0' }, t('card.text')),
+          el('div', { class: 'field-head' },
+            el('span', {}, t('card.text')),
             boldBtn,
-            el('span', { class: 'muted', style: 'font-size:12px' }, t('card.boldHint'))),
+            el('span', { class: 'muted small' }, t('card.boldHint'))),
           textInput),
         el('div', { class: 'field' },
           el('span', {}, t('card.backdrop')),
-          el('div', { class: 'inline-form', style: 'flex-wrap:wrap' }, fileInput, uploadBtn, removeBtn)),
-        el('p', { class: 'muted', style: 'font-size:12.5px' }, t('card.explain')),
+          el('div', { class: 'inline-form wrap' }, fileInput, uploadBtn, removeBtn)),
+        el('p', { class: 'muted small' }, t('card.explain')),
         el('label', { class: 'field' }, el('span', {}, t('card.scope')), scopeSelect),
         el('label', { class: 'field' }, el('span', {}, t('card.format')), formatSelect),
-        el('div', { style: 'margin:8px 0' }, xlsxLabel),
-        el('div', { class: 'inline-form', style: 'flex-wrap:wrap;margin-top:6px' },
+        el('div', { class: 'mt-1 mb-1' }, xlsxLabel),
+        el('div', { class: 'inline-form wrap mt-1' },
           saveBtn, singleBtn, bulkBtn, cancelBtn),
-        el('div', { style: 'margin-top:8px' }, progress)),
+        el('div', { class: 'mt-1' }, progress)),
       el('div', { class: 'card-preview-wrap' }, canvas)));
 
   preview();

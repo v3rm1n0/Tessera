@@ -2,14 +2,12 @@ import { api } from '../api.js';
 import { el, currentEvent } from '../app.js';
 import { t, dateLocale } from '../i18n.js';
 import { buildQuery, ticketBadge } from '../codes-query.js';
+import { formatInZone } from '../time-format.js';
+import { notify, confirmDialog, loading } from '../ui.js';
 
 const PAGE = 50;
 const SEARCH_DELAY_MS = 250;
 const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
-
-function flash(err) {
-  alert(err.message || String(err));
-}
 
 /** The code as printed on the card: the first 12 hex digits of the uuid. */
 const shortCode = uuid => uuid.slice(0, 13).toUpperCase();
@@ -21,6 +19,7 @@ export async function renderCodes(content) {
     content.replaceChildren(el('div', { class: 'empty' }, t('dash.noEvent')));
     return;
   }
+  content.replaceChildren(loading());
   let sections;
   try {
     sections = (await api.get(`/api/events/${event.id}/dashboard`)).sections;
@@ -29,6 +28,8 @@ export async function renderCodes(content) {
     return;
   }
 
+  const zone = event.timezone || undefined;
+  const stamp = ms => formatInZone(ms, { dateStyle: 'short', timeStyle: 'medium' }, zone, dateLocale());
   const state = { q: '', section: '', status: 'all', items: [], total: 0, open: new Set() };
   let seq = 0;   // numbers the requests so a slow answer to an old search is ignored
   let timer = 0;
@@ -43,14 +44,14 @@ export async function renderCodes(content) {
   const statusSelect = el('select', { 'aria-label': t('codes.status.all') },
     ['all', 'active', 'revoked'].map(value => el('option', { value }, t(`codes.status.${value}`))));
   const fileInput = el('input', {
-    type: 'file', accept: `.xlsx,.csv,.txt,text/csv,${XLSX}`, style: 'display:none',
+    type: 'file', accept: `.xlsx,.csv,.txt,text/csv,${XLSX}`, hidden: '',
   });
   const importBtn = el('button', { class: 'btn secondary', type: 'button' }, t('codes.import'));
-  const note = el('div', { class: 'muted', style: 'font-size:13px;margin-bottom:6px' });
-  const info = el('div', { class: 'muted', style: 'font-size:12.5px;margin:0 0 8px' });
+  const note = el('div', { class: 'muted small mb-1' });
+  const info = el('div', { class: 'muted small mb-1' });
   const list = el('div', { class: 'list' });
   const more = el('button', {
-    class: 'btn secondary sm', type: 'button', style: 'margin-top:10px;display:none',
+    class: 'btn secondary sm mt-1', type: 'button', hidden: '',
   }, t('admin.loadMore'));
 
   function query(offset) {
@@ -86,7 +87,7 @@ export async function renderCodes(content) {
     list.replaceChildren(...(state.items.length > 0
       ? state.items.map(codeItem)
       : [el('div', { class: 'empty' }, t('codes.none'))]));
-    more.style.display = state.items.length < state.total ? '' : 'none';
+    more.hidden = state.items.length >= state.total;
   }
 
   function codeItem(item) {
@@ -104,19 +105,19 @@ export async function renderCodes(content) {
         holder.value = updated.holder;
       } catch (err) {
         holder.value = item.holder;
-        flash(err);
+        notify(err);
       }
     });
 
     const toggle = (open) => { if (open) state.open.delete(item.uuid); else state.open.add(item.uuid); render(); };
     const revoked = Boolean(item.revoked_at);
     const flip = async () => {
-      if (!revoked && !confirm(t('codes.confirmRevoke', { code: shortCode(item.uuid) }))) return;
+      if (!revoked && !await confirmDialog(t('codes.confirmRevoke', { code: shortCode(item.uuid) }))) return;
       try {
         const updated = await api.patch(`/api/tickets/${item.uuid}`, { revoked: !revoked });
         item.revoked_at = updated.revoked_at;
         render();
-      } catch (err) { flash(err); }
+      } catch (err) { notify(err); }
     };
 
     const detail = isOpen ? el('div', { class: 'code-detail' }) : null;
@@ -129,8 +130,8 @@ export async function renderCodes(content) {
           el('div', { class: 'title' }, item.subsection ? `${item.section} – ${item.subsection}` : item.section),
           el('div', { class: 'code-meta' },
             el('span', { class: 'code-short' }, shortCode(item.uuid)),
-            badge === 'revoked' ? el('span', { class: 'badge danger' }, t('codes.badge.revoked')) : null,
-            badge === 'scanned' ? el('span', { class: 'badge' }, t('codes.badge.scanned')) : null)),
+            badge === 'revoked' ? el('span', { class: 'badge tag danger' }, t('codes.badge.revoked')) : null,
+            badge === 'scanned' ? el('span', { class: 'badge tag' }, t('codes.badge.scanned')) : null)),
         holder,
         el('div', { class: 'code-actions' },
           el('button', { class: 'btn secondary sm', type: 'button', onclick: () => toggle(isOpen) },
@@ -141,14 +142,14 @@ export async function renderCodes(content) {
   }
 
   async function showDetail(item, container) {
-    container.replaceChildren(el('div', { class: 'muted' }, '…'));
+    container.replaceChildren(loading());
     try {
       const data = await api.get(`/api/tickets/${item.uuid}`);
       container.replaceChildren(
         el('div', { class: 'code-full' }, data.ticket.uuid),
-        el('div', { class: 'muted', style: 'font-size:12.5px' },
-          `${t('codes.created')}: ${new Date(data.ticket.created_at).toLocaleString(dateLocale())}`),
-        el('div', { class: 'section-head', style: 'margin:12px 0 6px' }, el('h2', {}, t('codes.history'))),
+        el('div', { class: 'muted small' },
+          `${t('codes.created')}: ${stamp(data.ticket.created_at)}`),
+        el('div', { class: 'section-head compact' }, el('h2', {}, t('codes.history'))),
         data.scans.length === 0
           ? el('div', { class: 'muted' }, t('codes.noScans'))
           : el('div', { class: 'scan-lines' }, data.scans.map(scan => scanLine(item, scan))));
@@ -161,7 +162,7 @@ export async function renderCodes(content) {
     const voided = Boolean(scan.voided_at);
     const label = `${t(`codes.result.${scan.result}`)}${scan.scan_number ? ` #${scan.scan_number}` : ''}`;
     return el('div', { class: `scan-line${voided ? ' voided' : ''}` },
-      el('span', {}, new Date(scan.at).toLocaleString(dateLocale())),
+      el('span', {}, stamp(scan.at)),
       el('span', {}, label),
       el('span', { class: 'muted' }, scan.scanner || '—'),
       voided
@@ -169,8 +170,8 @@ export async function renderCodes(content) {
         : el('button', {
             class: 'btn secondary sm', type: 'button',
             onclick: async () => {
-              if (!confirm(t('codes.confirmVoid'))) return;
-              try { await api.post(`/api/scans/${scan.id}/void`); await reloadItem(item); } catch (err) { flash(err); }
+              if (!await confirmDialog(t('codes.confirmVoid'))) return;
+              try { await api.post(`/api/scans/${scan.id}/void`); await reloadItem(item); } catch (err) { notify(err); }
             },
           }, t('codes.void')));
   }

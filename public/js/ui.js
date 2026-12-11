@@ -8,10 +8,10 @@ import { generatePassword } from './password.js';
  * Escape or Cancel leaves it). `onSave(newName)` returns a promise; when it rejects the message is
  * shown and the field stays open for another try.
  */
-export function editableName({ tag = 'div', attrs = {}, name, onSave, label = t('common.rename'), wrapStyle = '' }) {
+export function editableName({ tag = 'div', attrs = {}, name, onSave, label = t('common.rename'), wrapClass = '' }) {
   const text = el(tag, attrs, name);
   const pencil = el('button', { class: 'btn-icon', type: 'button', title: label, 'aria-label': label }, icon('edit'));
-  const wrap = el('span', { class: 'editable', style: wrapStyle }, text, pencil);
+  const wrap = el('span', { class: `editable ${wrapClass}`.trim() }, text, pencil);
   let current = name;
 
   pencil.addEventListener('click', () => {

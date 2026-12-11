@@ -4,13 +4,10 @@ import { t, dateLocale, getLang } from '../i18n.js';
 import { buildQuery } from '../codes-query.js';
 import { downloadFile } from '../download.js';
 import { formatInZone } from '../time-format.js';
+import { notify, loading } from '../ui.js';
 
 const PAGE = 50;
 const SEARCH_DELAY_MS = 250;
-
-function flash(err) {
-  alert(err.message || String(err));
-}
 
 /** Scan log of the current event: every scan with who and when, filterable, exportable to Excel. */
 export async function renderLog(content) {
@@ -19,6 +16,7 @@ export async function renderLog(content) {
     content.replaceChildren(el('div', { class: 'empty' }, t('dash.noEvent')));
     return;
   }
+  content.replaceChildren(loading());
   let days;
   let zone;
   try {
@@ -50,9 +48,9 @@ export async function renderLog(content) {
   const exportBtn = el('button', { class: 'btn secondary', type: 'button' }, t('log.export'));
   const list = el('div', { class: 'list' });
   const more = el('button', {
-    class: 'btn secondary sm', type: 'button', style: 'margin-top:10px;display:none',
+    class: 'btn secondary sm mt-1', type: 'button', hidden: '',
   }, t('admin.loadMore'));
-  const info = el('div', { class: 'muted', style: 'font-size:12.5px;margin:0 0 8px' });
+  const info = el('div', { class: 'muted small mb-1' });
 
   const filters = () => ({ q: state.q.trim(), result: state.result, day: state.day });
 
@@ -75,7 +73,7 @@ export async function renderLog(content) {
     list.replaceChildren(...(state.items.length > 0
       ? state.items.map(logRow)
       : [el('div', { class: 'empty' }, t('log.none'))]));
-    more.style.display = state.next ? '' : 'none';
+    more.hidden = !state.next;
   }
 
   function logRow(item) {
@@ -104,7 +102,7 @@ export async function renderLog(content) {
     downloadFile(
       `/api/events/${event.id}/scans.xlsx${buildQuery({ ...filters(), lang: getLang() })}`,
       `scans-event-${event.id}.xlsx`)
-      .catch(flash)
+      .catch(notify)
       .finally(() => { exportBtn.disabled = false; });
   });
 
