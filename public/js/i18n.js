@@ -370,6 +370,8 @@ export const dict = {
     'audit.station.create': 'Station angelegt',
     'audit.station.rename': 'Station umbenannt',
     'audit.station.delete': 'Station gelöscht',
+    'stations.noStation': 'Keine Station',
+    'scan.station': 'Station dieses Geräts',
 
     // --- offline queue ---
 
@@ -749,6 +751,8 @@ export const dict = {
     'audit.station.create': 'Station created',
     'audit.station.rename': 'Station renamed',
     'audit.station.delete': 'Station deleted',
+    'stations.noStation': 'No station',
+    'scan.station': 'Station of this device',
 
     // --- offline queue ---
 

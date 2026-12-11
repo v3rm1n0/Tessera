@@ -3,6 +3,7 @@ import { test, before } from 'node:test';
 import assert from 'node:assert/strict';
 import ExcelJS from 'exceljs';
 import { startTestApp, OWNER_PASSWORD } from './helpers.mjs';
+import { stationKey, readStation, rememberedStation, rememberStation } from '../public/js/stations.js';
 
 let app, owner, ev, other;
 
@@ -101,4 +102,69 @@ test('an archived event refuses station changes but still lists them', async () 
   assert.equal((await arch.admin('PATCH', `/api/stations/${s.id}`, { name: 'New' })).data.code, 'EVENT_ARCHIVED');
   assert.equal((await arch.admin('DELETE', `/api/stations/${s.id}`)).data.code, 'EVENT_ARCHIVED');
   assert.equal((await arch.scanner('GET', `/api/events/${arch.id}/stations`)).data.length, 1);
+});
+
+test('a station of another event is STATION_INVALID and not recorded', async () => {
+  const foreign = await station(other, 'Foreign Gate');
+  const [code] = await codes(ev, 1);
+  for (const bad of [foreign.id, 999999, 'abc', String(foreign.id), 1.5, true, {}]) {
+    const res = await scan(ev.scanner, code, bad);
+    assert.equal(res.status, 'ERROR', `station_id ${JSON.stringify(bad)}`);
+    assert.equal(res.code, 'STATION_INVALID');
+  }
+  assert.equal(rowsOf(code).length, 0, 'nothing is recorded');
+});
+
+test('delete refused when in use, allowed when unused', async () => {
+  const used = await station(ev, 'Busy');
+  const unused = await station(ev, 'Idle');
+  const [code] = await codes(ev, 1);
+  await scan(ev.scanner, code, used.id);
+
+  const refused = await ev.admin('DELETE', `/api/stations/${used.id}`);
+  assert.equal(refused.status, 409);
+  assert.equal(refused.data.code, 'STATION_IN_USE');
+  assert.equal(rowsOf(code)[0].station_id, used.id);
+
+  // a voided scan still references the station, so it still counts as in use
+  await ev.admin('POST', `/api/scans/${rowsOf(code)[0].id}/void`);
+  assert.equal((await ev.admin('DELETE', `/api/stations/${used.id}`)).data.code, 'STATION_IN_USE');
+
+  const deleted = await ev.admin('DELETE', `/api/stations/${unused.id}`);
+  assert.equal(deleted.status, 200);
+  const names = (await ev.admin('GET', `/api/events/${ev.id}/stations`)).data.map(s => s.name);
+  assert.ok(names.includes('Busy') && !names.includes('Idle'));
+  assert.ok(auditActions().some(a => a.action === 'station.delete' && a.target === 'Idle'));
+  assert.equal((await scan(ev.scanner, (await codes(ev, 1))[0], unused.id)).code, 'STATION_INVALID',
+    'a deleted station can no longer be chosen');
+});
+
+test('the remembered station is kept only while it exists', () => {
+  const store = new Map();
+  const storage = {
+    getItem: key => (store.has(key) ? store.get(key) : null),
+    setItem: (key, value) => store.set(key, String(value)),
+    removeItem: key => store.delete(key),
+  };
+  const stations = [{ id: 3, name: 'A' }, { id: 7, name: 'B' }];
+  assert.equal(stationKey(5), 'tessera_station_5');
+  assert.equal(readStation(storage, 5, stations), null, 'nothing remembered');
+
+  rememberStation(storage, 5, 7);
+  assert.equal(store.get('tessera_station_5'), '7');
+  assert.equal(readStation(storage, 5, stations), 7);
+  assert.equal(readStation(storage, 6, stations), null, 'remembered per event');
+  assert.equal(rememberedStation(storage, 5), 7);
+  assert.equal(rememberedStation(storage, 6), null);
+
+  assert.equal(readStation(storage, 5, [{ id: 3, name: 'A' }]), null, 'a station that is gone is dropped');
+  assert.equal(store.has('tessera_station_5'), false);
+
+  store.set('tessera_station_5', 'junk');
+  assert.equal(readStation(storage, 5, stations), null);
+  assert.equal(store.has('tessera_station_5'), false);
+
+  rememberStation(storage, 5, 3);
+  rememberStation(storage, 5, null);
+  assert.equal(store.has('tessera_station_5'), false, 'choosing no station forgets the choice');
 });

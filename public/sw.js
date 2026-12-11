@@ -34,6 +34,7 @@ const PRECACHE = [
   '/js/scan-result.js',
   '/js/session.js',
   '/js/settings.js',
+  '/js/stations.js',
   '/js/theme-init.js',
   '/js/theme.js',
   '/js/time-format.js',
