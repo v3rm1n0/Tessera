@@ -222,6 +222,24 @@ test('a tiny workbook with one cell far down the sheet is refused quickly by bot
   assert.equal((await upload(Buffer.from('Section,Name\nAudio,Still Up\n'), CSV)).status, 200);
 });
 
+test('a csv of nothing but line breaks is refused quickly by both imports', async () => {
+  const body = Buffer.alloc(2 * 1024 * 1024, '\n');
+  const started = Date.now();
+  const codes = await upload(body, CSV);
+  assert.equal(codes.status, 413);
+  assert.equal(codes.data.code, 'IMPORT_TOO_LARGE');
+  const holders = await ev.admin('POST', `/api/events/${ev.id}/holders`, undefined,
+    { raw: body, headers: { 'Content-Type': CSV } });
+  assert.equal(holders.status, 413);
+  assert.equal(holders.data.code, 'IMPORT_TOO_LARGE');
+  assert.ok(Date.now() - started < 10_000);
+  assert.equal((await upload(Buffer.from('Section,Name\nAudio,After Breaks\n'), CSV)).status, 200);
+  const named = await ev.admin('POST', `/api/events/${ev.id}/holders`, undefined,
+    { raw: Buffer.from(`UUID,Name\n${existing[0]},After Breaks\n`), headers: { 'Content-Type': CSV } });
+  assert.equal(named.status, 200);
+  assert.equal(named.data.updated, 1);
+});
+
 test('row numbers count the empty rows of a sheet', async () => {
   const wb = new ExcelJS.Workbook();
   const ws = wb.addWorksheet('Codes');

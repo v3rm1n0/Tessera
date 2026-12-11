@@ -11,6 +11,8 @@ const MAX_NAME = 100;
 const HEADER_SCAN_ROWS = 10; // how far down a header row may be
 const UUID_SCAN_ROWS = 50;   // rows looked at to find the uuid column of a sheet without header
 const NAME_HEADER = /name|empf|recipient|inhaber|holder/i;
+// a 2 MB upload of bare line breaks would otherwise become millions of row arrays; far above any real sheet
+const MAX_RECORDS = 100_000;
 
 /** Rows of cells from delimited text with RFC 4180 quoting (quoted fields may hold delimiters, quotes and line breaks). */
 function parseDelimited(text, delimiter) {
@@ -32,7 +34,7 @@ function parseDelimited(text, delimiter) {
     } else if (c === '\n' || c === '\r') {
       if (c === '\r' && text[i + 1] === '\n') i++;
       row.push(cell);
-      rows.push(row);
+      if (rows.push(row) > MAX_RECORDS) throw new HttpError(413, 'IMPORT_TOO_LARGE');
       row = [];
       cell = '';
     } else {
