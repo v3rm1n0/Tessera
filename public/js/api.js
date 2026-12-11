@@ -66,6 +66,7 @@ async function request(method, url, body, options = {}) {
       const err = new Error(errorMessage(data, res.status));
       err.status = res.status;
       err.code = data?.code;
+      if (Array.isArray(data?.errors)) err.errors = data.errors;
       throw err;
     }
     const date = res.headers?.get?.('Date');
