@@ -4,6 +4,7 @@ import { t, dateLocale } from '../i18n.js';
 import { buildQuery, ticketBadge } from '../codes-query.js';
 import { formatInZone } from '../time-format.js';
 import { notify, confirmDialog, loading } from '../ui.js';
+import { windowInput, effectiveWindow, formatWall } from '../validity.js';
 
 const PAGE = 50;
 const SEARCH_DELAY_MS = 250;
@@ -29,6 +30,7 @@ export async function renderCodes(content) {
   }
 
   const zone = event.timezone || undefined;
+  const zoneName = event.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone;
   const stamp = ms => formatInZone(ms, { dateStyle: 'short', timeStyle: 'medium' }, zone, dateLocale());
   const state = { q: '', section: '', status: 'all', items: [], total: 0, open: new Set() };
   let seq = 0;   // numbers the requests so a slow answer to an old search is ignored
@@ -82,6 +84,52 @@ export async function renderCodes(content) {
     render();
   }
 
+  /** One end of the effective window, with a marker when it comes from the section. */
+  function windowEnd(text, inherited) {
+    return el('span', {}, text,
+      inherited ? el('span', { class: 'badge tag', title: t('window.inheritedTitle') }, t('window.inherited')) : null);
+  }
+
+  /** "from … until …" for a code, or null when it has no window at all. */
+  function windowSummary(item) {
+    const w = effectiveWindow(item);
+    if (w.from == null && w.until == null) return null;
+    return el('span', { class: 'code-window muted small' },
+      w.from != null ? windowEnd(t('window.fromOnly', { from: formatWall(w.from, dateLocale()) }), w.fromInherited) : null,
+      w.until != null ? windowEnd(t('window.untilOnly', { until: formatWall(w.until, dateLocale()) }), w.untilInherited) : null);
+  }
+
+  /** The code's own window ends; an empty field falls back to the section's. */
+  function windowEditor(item) {
+    const field = (key, value) => {
+      const input = el('input', {
+        type: 'datetime-local', step: '60', value: value || '', class: 'window-input', 'aria-label': t(key),
+      });
+      return { input, label: el('label', { class: 'window-field' }, el('span', { class: 'muted small' }, t(key)), input) };
+    };
+    const from = field('window.from', item.valid_from);
+    const until = field('window.until', item.valid_until);
+    const form = el('form', { class: 'inline-form wrap' },
+      from.label, until.label,
+      el('button', { class: 'btn secondary sm', type: 'submit' }, t('window.save')));
+    form.addEventListener('submit', async e => {
+      e.preventDefault();
+      try {
+        const updated = await api.patch(`/api/tickets/${item.uuid}`, {
+          valid_from: windowInput(from.input.value), valid_until: windowInput(until.input.value),
+        });
+        item.valid_from = updated.valid_from;
+        item.valid_until = updated.valid_until;
+        render();
+      } catch (err) { notify(err); }
+    });
+    return el('div', { class: 'code-window-editor' },
+      el('div', { class: 'label mb-1' }, t('window.label')),
+      el('div', { class: 'mb-1' }, windowSummary(item) || el('span', { class: 'muted small' }, t('window.always'))),
+      form,
+      el('p', { class: 'muted small mt-1' }, t('window.codeHint', { zone: zoneName })));
+  }
+
   function render() {
     info.textContent = t('codes.total', { n: state.total });
     list.replaceChildren(...(state.items.length > 0
@@ -131,7 +179,8 @@ export async function renderCodes(content) {
           el('div', { class: 'code-meta' },
             el('span', { class: 'code-short' }, shortCode(item.uuid)),
             badge === 'revoked' ? el('span', { class: 'badge tag danger' }, t('codes.badge.revoked')) : null,
-            badge === 'scanned' ? el('span', { class: 'badge tag' }, t('codes.badge.scanned')) : null)),
+            badge === 'scanned' ? el('span', { class: 'badge tag' }, t('codes.badge.scanned')) : null,
+            windowSummary(item))),
         holder,
         el('div', { class: 'code-actions' },
           el('button', { class: 'btn secondary sm', type: 'button', onclick: () => toggle(isOpen) },
@@ -149,6 +198,7 @@ export async function renderCodes(content) {
         el('div', { class: 'code-full' }, data.ticket.uuid),
         el('div', { class: 'muted small' },
           `${t('codes.created')}: ${stamp(data.ticket.created_at)}`),
+        windowEditor(item),
         el('div', { class: 'section-head compact' }, el('h2', {}, t('codes.history'))),
         data.scans.length === 0
           ? el('div', { class: 'muted' }, t('codes.noScans'))

@@ -4,6 +4,7 @@ import { editableName, passwordInput, notify, confirmDialog, loading } from '../
 import { icon } from '../icons.js';
 import { generatePassword } from '../password.js';
 import { capacityInput } from '../capacity.js';
+import { windowInput } from '../validity.js';
 import { el, state, currentEvent, refreshUser } from '../app.js';
 import { t, hasKey, dateLocale, getLang } from '../i18n.js';
 
@@ -270,6 +271,17 @@ function capacityField(value, placeholder) {
   });
 }
 
+/** One end of a validity window, labelled; the input is exposed as `.input`. */
+function windowField(value, labelKey) {
+  // step 60 keeps the picker at whole minutes, which is all the server stores
+  const input = el('input', {
+    type: 'datetime-local', step: '60', value: value || '', class: 'window-input', 'aria-label': t(labelKey),
+  });
+  const field = el('label', { class: 'window-field' }, el('span', { class: 'muted small' }, t(labelKey)), input);
+  field.input = input;
+  return field;
+}
+
 async function eventBlock(reload) {
   const event = currentEvent();
   if (!event) {
@@ -300,15 +312,21 @@ async function eventBlock(reload) {
 
   const secName = el('input', { type: 'text', placeholder: t('admin.sectionNamePh'), 'aria-label': t('admin.sectionNamePh') });
   const secCapacity = capacityField('', t('admin.capacityPh'));
+  const secFrom = windowField('', 'window.from');
+  const secUntil = windowField('', 'window.until');
   const secForm = el('form', { class: 'inline-form wrap' },
     secName,
     secCapacity,
+    secFrom,
+    secUntil,
     el('button', { class: 'btn', type: 'submit' }, t('admin.createSection')));
   secForm.addEventListener('submit', async e => {
     e.preventDefault();
     const capacity = capacityInput(secCapacity.value);
+    const extras = { capacity, valid_from: windowInput(secFrom.input.value), valid_until: windowInput(secUntil.input.value) };
+    for (const key of Object.keys(extras)) if (extras[key] === null) delete extras[key];
     try {
-      await api.post(`/api/events/${event.id}/sections`, { name: secName.value, ...(capacity === null ? {} : { capacity }) });
+      await api.post(`/api/events/${event.id}/sections`, { name: secName.value, ...extras });
       reload();
     } catch (err) { notify(err); }
   });
@@ -345,6 +363,23 @@ async function eventBlock(reload) {
       e.preventDefault();
       try { await api.patch(`/api/sections/${s.id}`, { capacity: capacityInput(capacityBox.value) }); reload(); }
       catch (err) { notify(err); }
+    });
+
+    const fromBox = windowField(s.valid_from, 'window.from');
+    const untilBox = windowField(s.valid_until, 'window.until');
+    const windowForm = el('form', { class: 'inline-form wrap mb-1' },
+      el('span', { class: 'muted small' }, t('window.label')),
+      fromBox,
+      untilBox,
+      el('button', { class: 'btn secondary sm', type: 'submit' }, t('window.save')));
+    windowForm.addEventListener('submit', async e => {
+      e.preventDefault();
+      try {
+        await api.patch(`/api/sections/${s.id}`, {
+          valid_from: windowInput(fromBox.input.value), valid_until: windowInput(untilBox.input.value),
+        });
+        reload();
+      } catch (err) { notify(err); }
     });
 
     const subTotal = s.subsections.reduce((n, x) => n + x.ticket_count, 0);
@@ -394,6 +429,7 @@ async function eventBlock(reload) {
           },
         }, t('common.delete'))),
       capacityForm,
+      windowForm,
       el('div', { class: 'subcard direct' },
         el('div', { class: 'grow' },
           el('div', { class: 'title-sm' }, t('admin.noSubsection')),
@@ -419,6 +455,7 @@ async function eventBlock(reload) {
         el('span', { class: 'muted small' }, t('admin.cardHint')))),
     el('div', { class: 'section-head' }, el('h2', {}, t('admin.sectionsHead'))),
     secForm,
+    el('p', { class: 'muted small mt-1' }, t('window.hint', { zone: dash.event.timezone })),
     sectionCards.length > 0
       ? el('div', { class: 'section-cards' }, sectionCards)
       : el('div', { class: 'empty' }, t('admin.noSectionsShort')),

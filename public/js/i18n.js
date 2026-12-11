@@ -183,7 +183,7 @@ export const dict = {
     'admin.dailyReset': 'Täglicher Reset der Scan-Zähler',
     'admin.timezone': 'Zeitzone',
     'admin.resetHint': 'Scan-Zähler und Doppelscan-Erkennung beginnen täglich zur eingestellten Uhrzeit dieser Zeitzone neu.',
-    'admin.confirmResetChange': 'Eine Änderung von Reset-Zeit oder Zeitzone verschiebt das aktuelle Tagesfenster: Scans außerhalb des neuen Fensters zählen nicht mehr als „heute“ und diese Codes können erneut gescannt werden. Fortfahren?',
+    'admin.confirmResetChange': 'Eine Änderung von Reset-Zeit oder Zeitzone verschiebt das aktuelle Tagesfenster: Scans außerhalb des neuen Fensters zählen nicht mehr als „heute“ und diese Codes können erneut gescannt werden. Eine neue Zeitzone verschiebt auch die Gültigkeitszeiten von Abteilungen und Codes, denn sie gelten als Uhrzeit dieser Zone. Fortfahren?',
     'admin.cardLabel': 'Einlasskarte',
     'admin.designCard': 'Einlasskarte gestalten & exportieren',
     'admin.cardHint': 'Einmal definieren, alle Karten als PNG exportieren.',
@@ -313,7 +313,7 @@ export const dict = {
     'err.INVALID_CODE': 'Code ungültig.',
     'err.UNKNOWN_CODE': 'Code unbekannt.',
     'err.CAPACITY_INVALID': 'Die Kapazität muss eine ganze Zahl von mindestens 1 sein.',
-    'err.WINDOW_INVALID': 'Zeiten müssen das Format JJJJ-MM-TTTHH:MM haben, der Beginn darf nicht nach dem Ende liegen.',
+    'err.WINDOW_INVALID': 'Zeiten müssen das Format YYYY-MM-DDTHH:MM haben (z. B. 2026-12-31T18:00), der Beginn darf nicht nach dem Ende liegen.',
     'err.STATION_INVALID': 'Die Stationsdaten sind ungültig.',
     'err.STATION_IN_USE': 'Die Station wird verwendet und kann nicht gelöscht werden.',
     'err.STATION_NAME_TAKEN': 'Eine Station mit diesem Namen gibt es bereits.',
@@ -347,6 +347,17 @@ export const dict = {
     'admin.capacitySave': 'Kapazität speichern',
 
     // --- validity windows ---
+    'window.label': 'Gültigkeit',
+    'window.from': 'Gültig ab',
+    'window.until': 'Gültig bis',
+    'window.save': 'Gültigkeit speichern',
+    'window.hint': 'Uhrzeit der Zeitzone {zone}. „Gültig bis“ schließt die ganze Minute ein. Leer lassen für keine Grenze.',
+    'window.codeHint': 'Uhrzeit der Zeitzone {zone}. Leere Felder übernehmen die Zeit der Abteilung.',
+    'window.always': 'Immer gültig',
+    'window.fromOnly': 'ab {from}',
+    'window.untilOnly': 'bis {until}',
+    'window.inherited': 'geerbt',
+    'window.inheritedTitle': 'Von der Abteilung übernommen',
 
     // --- stations ---
 
@@ -541,7 +552,7 @@ export const dict = {
     'admin.dailyReset': 'Daily reset of scan counters',
     'admin.timezone': 'Time zone',
     'admin.resetHint': 'Scan counters and duplicate detection start over every day at this time in this time zone.',
-    'admin.confirmResetChange': 'Changing the reset time or time zone moves the current day window: scans outside the new window no longer count as "today" and those codes can be scanned again. Continue?',
+    'admin.confirmResetChange': 'Changing the reset time or time zone moves the current day window: scans outside the new window no longer count as "today" and those codes can be scanned again. A new time zone also moves the validity times of sections and codes, since they are read as wall clock in that zone. Continue?',
     'admin.cardLabel': 'Admission card',
     'admin.designCard': 'Design & export admission cards',
     'admin.cardHint': 'Define once, export all cards as PNG.',
@@ -705,6 +716,17 @@ export const dict = {
     'admin.capacitySave': 'Save capacity',
 
     // --- validity windows ---
+    'window.label': 'Validity',
+    'window.from': 'Valid from',
+    'window.until': 'Valid until',
+    'window.save': 'Save validity',
+    'window.hint': 'Wall clock in {zone}. "Valid until" includes the whole minute. Leave empty for no limit.',
+    'window.codeHint': 'Wall clock in {zone}. Empty fields use the section\'s times.',
+    'window.always': 'Always valid',
+    'window.fromOnly': 'from {from}',
+    'window.untilOnly': 'until {until}',
+    'window.inherited': 'inherited',
+    'window.inheritedTitle': 'Taken from the section',
 
     // --- stations ---
 
