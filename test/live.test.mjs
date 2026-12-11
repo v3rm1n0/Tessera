@@ -134,6 +134,20 @@ test('the stream ends when the session is logged out', async () => {
   await until(() => stream.ended, HEARTBEAT_MS * 5, 'the stream to end after the next heartbeat');
 });
 
+test('the stream ends when the account loses access to the event', async () => {
+  const created = await owner('POST', `/api/admin/events/${ev.id}/users`, { username: 'gone', password: 'pw-gone-12345', role: 'SCANNER' });
+  assert.equal(created.status, 201);
+  const gone = await app.login('gone', 'pw-gone-12345');
+  const stream = await openStream(ev.id, gone.token);
+  assert.equal(stream.status, 200);
+  await until(() => stream.text.startsWith(': connected'), 2000, 'the connected comment');
+
+  assert.equal((await owner('DELETE', `/api/admin/events/${ev.id}/assignments/${created.data.id}`)).status, 200);
+  await until(() => stream.ended, HEARTBEAT_MS * 10, 'the stream to end after the next heartbeat');
+  await ev.admin('POST', '/api/scan', { code: codes[2] });
+  assert.ok(!stream.text.includes('data:'), 'no ping after access was removed');
+});
+
 // --- client side (public/js/live.js) ---
 
 const client = await import('../public/js/live.js');
