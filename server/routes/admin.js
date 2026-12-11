@@ -3,6 +3,7 @@ import { db, hashPassword, eventColumns, getEvent } from '../db.js';
 import { requireRole } from '../auth.js';
 import { audit, listAudit } from '../audit.js';
 import { HttpError } from '../errors.js';
+import { notifyEvent } from '../live.js';
 import { serverTimeZone } from '../time.js';
 import { requireName, requireNewAccount, requirePassword } from '../validate.js';
 
@@ -71,6 +72,51 @@ adminRouter.post('/events', (req, res) => {
   const id = Number(info.lastInsertRowid);
   audit(req, 'event.create', { eventId: id, target: name });
   res.status(201).json({ id, name, reset_time: '00:00', timezone });
+});
+
+/**
+ * Copies an event's structure (sections, subsections, card, daily reset, stations and, on request,
+ * the assignments) into a new active event. Codes, holders, scans, dates and validity windows stay behind:
+ * windows are absolute times, so a copy of them would usually start out expired.
+ */
+adminRouter.post('/events/:id/clone', (req, res) => {
+  const sourceId = Number(req.params.id);
+  const source = db.prepare('SELECT id, name FROM events WHERE id = ?').get(sourceId);
+  if (!source) throw new HttpError(404, 'EVENT_NOT_FOUND');
+  const name = requireName(req.body?.name);
+  const copyAssignments = req.body?.copy_assignments === true;
+
+  let id;
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    // INSERT ... SELECT keeps the backdrop BLOB inside SQLite instead of round-tripping it through JS
+    id = Number(db.prepare(`
+      INSERT INTO events (name, reset_time, timezone, card_title, card_text, card_backdrop, card_backdrop_mime)
+      SELECT ?, reset_time, timezone, card_title, card_text, card_backdrop, card_backdrop_mime FROM events WHERE id = ?
+    `).run(name, sourceId).lastInsertRowid);
+
+    const insertSection = db.prepare('INSERT INTO sections (event_id, name, color, capacity) VALUES (?, ?, ?, ?)');
+    const copySubsections = db.prepare(`
+      INSERT INTO subsections (section_id, name) SELECT ?, name FROM subsections WHERE section_id = ? ORDER BY id
+    `);
+    for (const section of db.prepare('SELECT id, name, color, capacity FROM sections WHERE event_id = ? ORDER BY id').all(sourceId)) {
+      const sectionId = insertSection.run(id, section.name, section.color, section.capacity).lastInsertRowid;
+      copySubsections.run(sectionId, section.id);
+    }
+    db.prepare('INSERT INTO stations (event_id, name) SELECT ?, name FROM stations WHERE event_id = ? ORDER BY id')
+      .run(id, sourceId);
+    if (copyAssignments) {
+      db.prepare('INSERT INTO event_assignments (user_id, event_id) SELECT user_id, ? FROM event_assignments WHERE event_id = ?')
+        .run(id, sourceId);
+    }
+    db.exec('COMMIT');
+  } catch (e) {
+    db.exec('ROLLBACK');
+    throw e;
+  }
+  notifyEvent(id);
+  audit(req, 'event.clone', { eventId: id, target: name, details: { from: source.name } });
+  res.status(201).json({ ...getEvent(id), windows_reset: true });
 });
 
 adminRouter.get('/events', (req, res) => {
