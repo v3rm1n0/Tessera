@@ -61,3 +61,33 @@ test('runMigrations is safe on a legacy DB that already has the schema', () => {
   assert.deepEqual(runMigrations(db), [], 'nothing runs twice');
   assert.equal(db.prepare('SELECT timezone FROM events WHERE id = 1').get().timezone, 'UTC', 'a later choice is not overwritten');
 });
+
+test('011-013 add capacity, windows, stations and client ids', () => {
+  const db = new DatabaseSync(':memory:');
+  db.exec('PRAGMA foreign_keys = ON;');
+  runMigrations(db);
+
+  const cols = t => db.prepare(`PRAGMA table_info(${t})`).all().map(c => c.name);
+  assert.ok(cols('sections').includes('capacity'));
+  for (const t of ['sections', 'tickets']) {
+    assert.ok(cols(t).includes('valid_from') && cols(t).includes('valid_until'), `${t} window`);
+  }
+  assert.deepEqual(cols('stations'), ['id', 'event_id', 'name']);
+  assert.ok(cols('scans').includes('station_id') && cols('scans').includes('client_id'));
+  const indexes = db.prepare('PRAGMA index_list(scans)').all().map(i => i.name);
+  assert.ok(indexes.includes('idx_scans_station') && indexes.includes('idx_scans_client_id'));
+
+  db.exec(`
+    INSERT INTO events (id, name) VALUES (1, 'E');
+    INSERT INTO sections (id, event_id, name) VALUES (1, 1, 'S');
+    INSERT INTO tickets (uuid, section_id) VALUES ('u1', 1);
+  `);
+  const ins = db.prepare(
+    "INSERT INTO scans (ticket_uuid, section_id, result, client_id) VALUES ('u1', 1, 'OK', ?)");
+  ins.run('c1');
+  assert.throws(() => ins.run('c1'), /UNIQUE/);
+  ins.run(null);
+  ins.run(null);
+
+  assert.deepEqual(runMigrations(db), []);
+});
