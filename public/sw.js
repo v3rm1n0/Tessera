@@ -29,6 +29,7 @@ const PRECACHE = [
   '/js/download.js',
   '/js/i18n.js',
   '/js/icons.js',
+  '/js/live.js',
   '/js/password.js',
   '/js/pdf.js',
   '/js/scan-result.js',

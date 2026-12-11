@@ -96,8 +96,12 @@ export function createApp({ healthCheck = () => db.prepare('SELECT 1').get() } =
   });
 
   // gzip text-like answers above 1 KB (scripts, styles, the JSON lists); xlsx, png and woff2 are already
-  // compressed and are skipped by their media type
-  app.use(compression());
+  // compressed and are skipped by their media type. The live stream is never compressed: gzip would hold
+  // each small ping back in its buffer.
+  app.use(compression({
+    filter: (req, res) => !/^text\/event-stream/i.test(String(res.getHeader('Content-Type') || ''))
+      && compression.filter(req, res),
+  }));
   app.use(express.json({ limit: '1mb' }));
   app.use(sessionMiddleware);
 
