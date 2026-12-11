@@ -19,7 +19,7 @@ Reference: the code under test in [../server/](../server/CONTEXT.md) and [../pub
 ## Process
 
 - Set `NODE_ENV=test` before the first import of `server/db.js` (see the top of `api.test.mjs`), so the real database is never opened.
-- `bun run test:browser` runs the browser check (CI does it in its own job). It needs Chromium: `bunx playwright-core install chromium`, or set `CHROMIUM_PATH` to an existing binary.
+- `bun run test:browser` runs the browser check (CI does it in its own job). On NixOS use `nix run .#browser-check` (brings its own Chromium). Elsewhere it needs Chromium: `bunx playwright-core install chromium`, or set `CHROMIUM_PATH` to an existing binary.
 - Run one file with `node --test test/<name>.test.mjs`, the full set with `bun run test`.
 
 ## Outputs
