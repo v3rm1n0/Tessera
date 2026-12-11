@@ -8,7 +8,7 @@ globalThis.localStorage = {
   setItem: (key, value) => { store.set(key, String(value)); },
   removeItem: key => { store.delete(key); },
 };
-const { api, setUnauthorizedHandler } = await import('../public/js/api.js');
+const { api, setUnauthorizedHandler, serverClockOffset } = await import('../public/js/api.js');
 const { setLang } = await import('../public/js/i18n.js');
 
 function respond(status, body) {
@@ -152,4 +152,23 @@ test('a handler that throws does not hide the original error', async () => {
 test('upload accepts the same options', async () => {
   globalThis.fetch = hangingFetch();
   await assert.rejects(api.upload('/x', new ArrayBuffer(1), 'text/csv', { timeoutMs: 20 }), err => err.code === 'NETWORK');
+});
+
+test('serverClockOffset follows the Date header of successful responses', async () => {
+  const withDate = (status, date) => {
+    globalThis.fetch = async () => ({
+      ok: status >= 200 && status < 300, status,
+      headers: new Headers({ Date: date }),
+      json: async () => ({}),
+    });
+  };
+  const ahead = new Date(Date.now() + 60_000).toUTCString();
+  withDate(200, ahead);
+  await api.get('/x');
+  const offset = serverClockOffset();
+  assert.ok(offset > 55_000 && offset <= 60_000, String(offset));
+
+  withDate(500, new Date(Date.now() - 600_000).toUTCString());
+  await assert.rejects(api.get('/x'));
+  assert.equal(serverClockOffset(), offset, 'a failed response leaves the offset alone');
 });

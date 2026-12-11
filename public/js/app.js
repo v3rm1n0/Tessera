@@ -18,8 +18,9 @@ import { initTheme } from './theme.js';
 import { t, initI18n } from './i18n.js';
 import { renderSettingsControls } from './settings.js';
 import { icon } from './icons.js';
-import { brandMark } from './ui.js';
+import { brandMark, confirmDialog } from './ui.js';
 import { closeAllStreams } from './live.js';
+import { countForUser } from './offline-queue.js';
 
 export const state = {
   user: null,     // { id, username, role, events: [...] }
@@ -235,6 +236,10 @@ document.addEventListener('click', e => { if (!e.target.closest('.account-switch
 document.addEventListener('keydown', e => { if (e.key === 'Escape') closeAccountMenus(); });
 
 async function doLogout() {
+  closeAccountMenus();
+  // a private window has no queue: nothing can be pending there
+  const pending = await countForUser(state.user.id).catch(() => 0);
+  if (pending > 0 && !await confirmDialog(t('queue.logoutConfirm', { n: pending }))) return;
   closeAllStreams();
   try { await api.post('/api/logout', undefined, { skipAuthHandler: true }); } catch { /* session may already be dead */ }
   removeActiveAccount();

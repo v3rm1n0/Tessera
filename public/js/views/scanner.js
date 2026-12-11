@@ -1,11 +1,15 @@
-import { api } from '../api.js';
-import { el, currentEvent } from '../app.js';
+import { api, serverClockOffset } from '../api.js';
+import { el, currentEvent, state } from '../app.js';
 import { t, dateLocale, hasKey } from '../i18n.js';
 import { icon } from '../icons.js';
 import { describeResult, undoActive, UNDO_WINDOW_MS } from '../scan-result.js';
 import { torchSupported, setTorch, createWakeLock, watchCamera } from '../camera.js';
 import { loadVendor } from '../vendor.js';
 import { readStation, rememberedStation, rememberStation } from '../stations.js';
+import { queueAvailable, addEntry, listFor, removeEntries, countFor } from '../offline-queue.js';
+import { entriesFor, chunk, correctedNow, summarize } from '../queue-logic.js';
+import { formatInZone } from '../time-format.js';
+import { notify } from '../ui.js';
 
 const RESULT_SHOW_MS = 2200;   // how long a result overlay stays before rescanning
 const SAME_CODE_COOLDOWN_MS = 6000; // ignore re-reads of the same code in this window
@@ -41,6 +45,10 @@ export async function renderScanner(content) {
       el('button', { type: 'button', class: 'btn', onclick: () => startCamera() }, t('scan.retry'))));
   const stationSelect = el('select', { 'aria-label': t('scan.station') });
   const stationPicker = el('div', { class: 'station-picker', hidden: '' }, stationSelect);
+  const pendingText = el('span', { class: 'queue-text' });
+  const syncButton = el('button', { type: 'button', class: 'btn sm', onclick: () => syncQueue() }, t('queue.syncNow'));
+  const queueBar = el('div', { class: 'queue-bar', role: 'status', hidden: '' }, icon('queued'), pendingText, syncButton);
+  const reportPanel = el('section', { class: 'sync-report', 'aria-label': t('queue.reportTitle'), hidden: '' });
   const view = el('div', { class: 'scanner-view' },
     video,
     el('div', { class: 'scan-frame' }, el('div', { class: 'reticle' })),
@@ -49,6 +57,8 @@ export async function renderScanner(content) {
     manualButton,
     stationPicker,
     manualPanel,
+    reportPanel,
+    queueBar,
     undoBar,
     overlay,
     cameraError);
@@ -266,21 +276,28 @@ export async function renderScanner(content) {
   async function submitCode(code) {
     paused = true;
     const sentAt = Date.now(); // the undo window counts from here, never later than the server's
+    // the same id goes into the queue, so a request whose response was lost is not counted twice
+    const clientId = globalThis.crypto?.randomUUID?.() ?? null;
+    const scannedAt = correctedNow(serverClockOffset(), sentAt);
 
     let result;
     try {
-      result = await api.post('/api/scan', { code, station_id: stationId });
+      result = await api.post('/api/scan', { code, client_id: clientId, station_id: stationId });
     } catch (err) {
       if (err.code === 'NETWORK') {
-        // the scan may not have reached the server: the same code must be scannable again at once
-        lastSeen.delete(code);
-        result = { status: 'OFFLINE' };
+        result = await queueScan(code, clientId, scannedAt);
+        if (!result) {
+          // not queued and maybe not recorded: the same code must be scannable again at once
+          lastSeen.delete(code);
+          result = { status: 'OFFLINE' };
+        }
       } else {
         result = { status: 'ERROR', code: err.code, message: err.message };
       }
     }
     if (!running) return;
     if (result.code === 'STATION_INVALID') loadStations();
+    if (!['QUEUED', 'OFFLINE'].includes(result.status) && pending > 0) syncQueue(); // the server is reachable again
     rememberScan(showResult(result), code, sentAt);
     if (navigator.vibrate) {
       navigator.vibrate(result.status === 'OK' ? 80 : [80, 60, 80]);
@@ -307,16 +324,144 @@ export async function renderScanner(content) {
     paused = false;
   }
 
+  let queueOk = false;  // false where IndexedDB is unavailable (private mode): scans then stay OFFLINE as before
+  let pending = 0;       // this user's queued scans for this event
+  let syncing = false;
+
+  function renderQueueBar() {
+    queueBar.hidden = pending === 0 && !syncing;
+    pendingText.textContent = syncing ? t('queue.syncing') : t('scan.queuedPending', { pending });
+    syncButton.disabled = syncing;
+  }
+
+  async function refreshPending() {
+    const user = state.user;
+    const event = currentEvent();
+    let n = 0;
+    if (queueOk && user && event) {
+      try { n = await countFor(user.id, event.id); } catch { /* shown as empty; the entries stay stored */ }
+    }
+    if (!running) return;
+    pending = n;
+    renderQueueBar();
+  }
+
+  /** Stores a scan that did not reach the server; resolves the QUEUED result, or null when it could not be stored. */
+  async function queueScan(code, clientId, scannedAt) {
+    const user = state.user;
+    const event = currentEvent();
+    if (!queueOk || !clientId || !user || !event) return null;
+    try {
+      await addEntry({
+        client_id: clientId, user_id: user.id, event_id: event.id, code, scanned_at: scannedAt, station_id: stationId,
+      });
+    } catch {
+      return null;
+    }
+    await refreshPending();
+    return { status: 'QUEUED', scanned_code: code, scanned_at: scannedAt, pending };
+  }
+
+  /**
+   * Sends this user's queued scans for this event in captured order. An entry leaves the queue once the
+   * server answered it, whatever the answer; a chunk whose request failed stays for the next try.
+   */
+  async function syncQueue() {
+    const user = state.user;
+    const event = currentEvent();
+    if (syncing || !queueOk || !user || !event) return;
+    syncing = true;
+    renderQueueBar();
+    const results = [];
+    const sent = new Map();
+    let failed = false;
+    try {
+      const entries = entriesFor(await listFor(user.id, event.id), user.id, event.id);
+      for (const part of chunk(entries)) {
+        let res;
+        try {
+          res = await api.post('/api/scan/batch', {
+            scans: part.map(e => ({
+              code: e.code, scanned_at: e.scanned_at, client_id: e.client_id,
+              ...(e.station_id == null ? {} : { station_id: e.station_id }),
+            })),
+          });
+        } catch {
+          failed = true;
+          break;
+        }
+        const ids = new Set(part.map(e => e.client_id));
+        const answered = res.results.filter(r => ids.has(r.client_id));
+        await removeEntries(answered.map(r => r.client_id));
+        for (const e of part) sent.set(e.client_id, e);
+        results.push(...answered);
+        if (!running) break;
+      }
+    } catch {
+      failed = true; // IndexedDB refused; whatever was not removed is sent again next time, and replayed by client_id
+    } finally {
+      syncing = false;
+    }
+    if (!running) return;
+    await refreshPending();
+    if (results.length) showReport(results, sent);
+    if (failed) notify(t('queue.syncFailed'));
+  }
+
+  function showReport(results, sent) {
+    const { counts, problems } = summarize(results);
+    const locale = dateLocale();
+    const timeZone = currentEvent()?.timezone || undefined;
+    const clock = ms => formatInZone(ms, { hour: '2-digit', minute: '2-digit', second: '2-digit' }, timeZone, locale);
+    const label = status => (hasKey(`queue.count.${status}`) ? t(`queue.count.${status}`) : status);
+
+    const problemItem = r => {
+      const d = describeResult(r, { t, hasKey, locale, timeZone });
+      const entry = sent.get(r.client_id);
+      return el('li', { class: 'sync-problem' },
+        el('div', { class: 'sync-problem-head' }, d.icon ? icon(d.icon) : null, el('strong', {}, d.parts[0]?.text)),
+        entry ? el('div', {}, t('queue.capturedAt', { time: clock(entry.scanned_at) })) : null,
+        ...d.parts.slice(1).map(p => el('div', { class: p.cls === 'uuid' ? 'mono' : 'muted' }, p.text)),
+        !r.uuid && entry ? el('div', { class: 'mono' }, entry.code) : null,
+        r.status === 'FULL' ? el('div', { class: 'sync-note' }, t('queue.fullNote')) : null);
+    };
+
+    reportPanel.replaceChildren(
+      el('h2', { class: 'title-sm' }, t('queue.reportTitle')),
+      el('ul', { class: 'sync-counts' },
+        ...Object.entries(counts).map(([status, n]) => el('li', {}, el('span', {}, label(status)), el('strong', {}, String(n))))),
+      ...(problems.length
+        ? [el('details', { class: 'sync-problems' },
+          el('summary', {}, t('queue.problems', { n: problems.length })),
+          el('ul', {}, ...problems.map(problemItem)))]
+        : []),
+      el('div', { class: 'manual-actions' },
+        el('button', { type: 'button', class: 'btn', onclick: () => { reportPanel.hidden = true; } }, t('common.close'))));
+    reportPanel.hidden = false;
+  }
+
   // the browser knows when the device has no network at all: say so before a scan fails
   const banner = el('div', { class: 'offline-banner', role: 'status' }, t('scan.offlineBanner'));
   const syncBanner = () => { banner.hidden = navigator.onLine !== false; };
   syncBanner();
   view.append(banner);
-  window.addEventListener('online', syncBanner);
+  const onOnline = () => {
+    syncBanner();
+    loadStations();
+    syncQueue();
+  };
+  window.addEventListener('online', onOnline);
   window.addEventListener('offline', syncBanner);
 
   rafId = requestAnimationFrame(loop);
   loadStations();
+  queueAvailable().then(async ok => {
+    if (!running) return;
+    queueOk = ok;
+    if (!ok) banner.textContent = t('scan.offlineBannerNoQueue');
+    await refreshPending();
+    if (pending > 0 && navigator.onLine !== false) syncQueue();
+  });
   await startCamera();
 
   return () => {
@@ -324,7 +469,7 @@ export async function renderScanner(content) {
     cancelAnimationFrame(rafId);
     clearTimeout(resultTimer);
     clearTimeout(undoTimer);
-    window.removeEventListener('online', syncBanner);
+    window.removeEventListener('online', onOnline);
     window.removeEventListener('offline', syncBanner);
     releaseCamera();
     wakeLock.release();
