@@ -19,6 +19,7 @@ import { t, initI18n } from './i18n.js';
 import { renderSettingsControls } from './settings.js';
 import { icon } from './icons.js';
 import { brandMark } from './ui.js';
+import { closeAllStreams } from './live.js';
 
 export const state = {
   user: null,     // { id, username, role, events: [...] }
@@ -182,6 +183,7 @@ function accountSwitcher() {
           a.username === state.user.username ? el('span', { class: 'check' }, icon('check')) : '');
         item.addEventListener('click', () => {
           if (a.username !== state.user.username) {
+            closeAllStreams();
             switchAccount(a.username);
             state.user = null;
             route();
@@ -233,6 +235,7 @@ document.addEventListener('click', e => { if (!e.target.closest('.account-switch
 document.addEventListener('keydown', e => { if (e.key === 'Escape') closeAccountMenus(); });
 
 async function doLogout() {
+  closeAllStreams();
   try { await api.post('/api/logout', undefined, { skipAuthHandler: true }); } catch { /* session may already be dead */ }
   removeActiveAccount();
   state.user = null;
@@ -249,6 +252,7 @@ function sessionExpired() {
   const name = activeAccount()?.username;
   if (!name || expiring) return;
   expiring = true;
+  closeAllStreams();
   dropAccount(name);
   state.user = null;
   pendingLogin = { username: name, notice: t('session.expired', { name }) };

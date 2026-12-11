@@ -378,6 +378,8 @@ export const dict = {
     // --- offline queue ---
 
     // --- live dashboard ---
+    'dash.live': 'Live: Änderungen erscheinen sofort',
+    'dash.liveDown': 'Live-Verbindung unterbrochen, Aktualisierung alle 15 Sekunden',
 
     // --- bulk import ---
 
@@ -761,6 +763,8 @@ export const dict = {
     // --- offline queue ---
 
     // --- live dashboard ---
+    'dash.live': 'Live: changes appear at once',
+    'dash.liveDown': 'Live connection lost, refreshing every 15 seconds',
 
     // --- bulk import ---
 

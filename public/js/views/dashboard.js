@@ -3,6 +3,9 @@ import { el, state, currentEvent } from '../app.js';
 import { t, dateLocale } from '../i18n.js';
 import { loading } from '../ui.js';
 import { capacityState, capacityPercent } from '../capacity.js';
+import { openStream } from '../live.js';
+
+const POLL_MS = 15000;
 
 export async function renderDashboard(content) {
   const event = currentEvent();
@@ -13,18 +16,24 @@ export async function renderDashboard(content) {
   }
 
   const container = el('div', {}, loading());
-  content.replaceChildren(container);
+  const liveStatus = el('p', { class: 'muted small', role: 'status' });
+  content.replaceChildren(container, liveStatus);
   let shown = '';   // what is on screen; an unchanged answer must not redraw (it would drop focus and scroll)
   let footer = null;
+  let latest = 0;   // a stream ping and a poll can overlap; only the newest answer is drawn
 
   async function load() {
+    const mine = ++latest;
     let data;
     try {
       data = await api.get(`/api/events/${event.id}/dashboard`);
     } catch (err) {
+      if (mine !== latest) return;
+      shown = '';
       container.replaceChildren(el('div', { class: 'error-text' }, err.message));
       return;
     }
+    if (mine !== latest) return;
 
     const fingerprint = JSON.stringify([data.sections, data.total_sections, data.total_scans_today]);
     if (fingerprint === shown && footer) {
@@ -67,8 +76,26 @@ export async function renderDashboard(content) {
   });
 
   await load();
-  const timer = setInterval(load, 15000);
-  return () => clearInterval(timer);
+
+  // the 15 s poll only runs while the live stream is down
+  let poll = 0;
+  const closeStream = openStream(event.id, {
+    onChange: load,
+    onUp() {
+      clearInterval(poll);
+      poll = 0;
+      liveStatus.textContent = t('dash.live');
+      load(); // whatever changed while the stream was connecting or down
+    },
+    onDown() {
+      if (!poll) poll = setInterval(load, POLL_MS);
+      liveStatus.textContent = t('dash.liveDown');
+    },
+  });
+  return () => {
+    closeStream();
+    clearInterval(poll);
+  };
 }
 
 /** Current time of day, on the wall clock of the event's zone when the browser knows it. */

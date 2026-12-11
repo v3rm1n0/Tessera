@@ -31,30 +31,36 @@ function sessionCookie(token) {
   return `${COOKIE}=${token}; HttpOnly;${SECURE} SameSite=Strict; Path=/; Max-Age=${SESSION_TTL_MS / 1000}`;
 }
 
+/** The live session row (user plus expiry) for a token, or null; an expired session is deleted on the way. */
+export function findSession(token, now = Date.now()) {
+  if (!token) return null;
+  const row = db.prepare(`
+    SELECT u.id, u.username, u.role, s.token, s.expires_at
+    FROM sessions s JOIN users u ON u.id = s.user_id
+    WHERE s.token = ?
+  `).get(token);
+  if (!row) return null;
+  if (row.expires_at <= now) {
+    db.prepare('DELETE FROM sessions WHERE token = ?').run(token);
+    return null;
+  }
+  return row;
+}
+
 /** Attaches req.user for a valid session. Sources, in order: bearer header, session cookie. */
 export function sessionMiddleware(req, res, next) {
   const bearer = (req.headers.authorization || '').match(/^Bearer (\w+)$/)?.[1];
   const token = bearer || readCookie(req.headers.cookie, COOKIE);
-  if (token) {
-    const row = db.prepare(`
-      SELECT u.id, u.username, u.role, s.token, s.expires_at
-      FROM sessions s JOIN users u ON u.id = s.user_id
-      WHERE s.token = ?
-    `).get(token);
-    if (row) {
-      const now = Date.now();
-      if (row.expires_at > now) {
-        req.user = { id: row.id, username: row.username, role: row.role };
-        req.sessionToken = row.token;
-        if (row.expires_at - now < SLIDE_BELOW_MS) {
-          db.prepare('UPDATE sessions SET expires_at = ? WHERE token = ?').run(now + SESSION_TTL_MS, token);
-          // keep a cookie-based browser session alive too; bearer clients (the account switcher) keep
-          // their own token and must not have the shared cookie swapped under them
-          if (!bearer) res.setHeader('Set-Cookie', sessionCookie(token));
-        }
-      } else {
-        db.prepare('DELETE FROM sessions WHERE token = ?').run(token);
-      }
+  const now = Date.now();
+  const row = findSession(token, now);
+  if (row) {
+    req.user = { id: row.id, username: row.username, role: row.role };
+    req.sessionToken = row.token;
+    if (row.expires_at - now < SLIDE_BELOW_MS) {
+      db.prepare('UPDATE sessions SET expires_at = ? WHERE token = ?').run(now + SESSION_TTL_MS, token);
+      // keep a cookie-based browser session alive too; bearer clients (the account switcher) keep
+      // their own token and must not have the shared cookie swapped under them
+      if (!bearer) res.setHeader('Set-Cookie', sessionCookie(token));
     }
   }
   next();
