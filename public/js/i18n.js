@@ -312,6 +312,44 @@ export const dict = {
     'err.OWNER_NO_ASSIGNMENT': 'Der Owner braucht keine Zuweisung.',
     'err.INVALID_CODE': 'Code ungültig.',
     'err.UNKNOWN_CODE': 'Code unbekannt.',
+    'err.CAPACITY_INVALID': 'Die Kapazität muss eine ganze Zahl von mindestens 1 sein.',
+    'err.WINDOW_INVALID': 'Zeiten müssen das Format JJJJ-MM-TTTHH:MM haben, der Beginn darf nicht nach dem Ende liegen.',
+    'err.STATION_INVALID': 'Die Stationsdaten sind ungültig.',
+    'err.STATION_IN_USE': 'Die Station wird verwendet und kann nicht gelöscht werden.',
+    'err.STATION_NAME_TAKEN': 'Eine Station mit diesem Namen gibt es bereits.',
+    'err.STATION_NOT_FOUND': 'Station nicht gefunden.',
+    'err.CLIENT_ID_INVALID': 'Die Client-ID ist ungültig.',
+    'err.IMPORT_ROWS_INVALID': 'Einige Zeilen konnten nicht importiert werden. Es wurde nichts geändert.',
+    'err.IMPORT_TOO_LARGE': 'Der Import ist zu groß.',
+    'err.STALE_SCAN': 'Dieser Scan ist zu alt, um gespeichert zu werden.',
+    'err.BATCH_TOO_LARGE': 'Zu viele Scans in einem Stapel.',
+    'err.STREAM_LIMIT': 'Zu viele Live-Verbindungen. Bitte später erneut versuchen.',
+    'err.SECTION_FULL': 'Der Bereich ist voll.',
+    'err.CODE_NOT_YET_VALID': 'Der Code ist noch nicht gültig.',
+    'err.CODE_EXPIRED': 'Der Code ist abgelaufen.',
+    'scan.full': 'Voll!',
+    'scan.admitted': '{admitted} von {capacity} eingelassen',
+    'scan.notYetValid': 'Noch nicht gültig',
+    'scan.expired': 'Abgelaufen!',
+    'scan.validFrom': 'Gültig ab {time}',
+    'scan.validUntil': 'Gültig bis {time}',
+    'scan.queued': 'Eingereiht, nicht geprüft',
+    'scan.queuedPending': '{pending} Scans warten auf Übertragung',
+
+    // --- capacity ---
+
+    // --- validity windows ---
+
+    // --- stations ---
+
+    // --- offline queue ---
+
+    // --- live dashboard ---
+
+    // --- bulk import ---
+
+    // --- event clone ---
+
   },
   en: {
     brand: 'Tessera',
@@ -624,6 +662,44 @@ export const dict = {
     'err.OWNER_NO_ASSIGNMENT': 'The owner does not need an assignment.',
     'err.INVALID_CODE': 'Invalid code.',
     'err.UNKNOWN_CODE': 'Unknown code.',
+    'err.CAPACITY_INVALID': 'Capacity must be a whole number of at least 1.',
+    'err.WINDOW_INVALID': 'Times must be YYYY-MM-DDTHH:MM and the start must not be after the end.',
+    'err.STATION_INVALID': 'The station data is invalid.',
+    'err.STATION_IN_USE': 'The station is in use and cannot be deleted.',
+    'err.STATION_NAME_TAKEN': 'A station with this name already exists.',
+    'err.STATION_NOT_FOUND': 'Station not found.',
+    'err.CLIENT_ID_INVALID': 'The client id is invalid.',
+    'err.IMPORT_ROWS_INVALID': 'Some rows could not be imported; nothing was changed.',
+    'err.IMPORT_TOO_LARGE': 'The import is too large.',
+    'err.STALE_SCAN': 'This scan is too old to be recorded.',
+    'err.BATCH_TOO_LARGE': 'Too many scans in one batch.',
+    'err.STREAM_LIMIT': 'Too many live connections. Please try again later.',
+    'err.SECTION_FULL': 'The section is full.',
+    'err.CODE_NOT_YET_VALID': 'The code is not valid yet.',
+    'err.CODE_EXPIRED': 'The code has expired.',
+    'scan.full': 'Full!',
+    'scan.admitted': '{admitted} of {capacity} admitted',
+    'scan.notYetValid': 'Not valid yet',
+    'scan.expired': 'Expired!',
+    'scan.validFrom': 'Valid from {time}',
+    'scan.validUntil': 'Valid until {time}',
+    'scan.queued': 'Queued, not verified',
+    'scan.queuedPending': '{pending} scans waiting to upload',
+
+    // --- capacity ---
+
+    // --- validity windows ---
+
+    // --- stations ---
+
+    // --- offline queue ---
+
+    // --- live dashboard ---
+
+    // --- bulk import ---
+
+    // --- event clone ---
+
   },
 };
 

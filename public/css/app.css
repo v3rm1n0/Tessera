@@ -24,6 +24,9 @@ html[data-theme="dark"] { color-scheme: dark; }
   --scan-error: #a4283a;
   --scan-revoked: #6d2a7a;
   --scan-offline: #3d4756;
+  --scan-full: var(--scan-double);
+  --scan-window: var(--scan-revoked);
+  --scan-queued: var(--scan-offline);
   --scan-torch: #f5c518;
   --topbar-h: 67px;
 
@@ -421,6 +424,10 @@ label.field > span { display: block; margin-bottom: var(--spacing-1-5); }
 .scan-result.error { background: var(--scan-error); }
 .scan-result.revoked { background: var(--scan-revoked); }
 .scan-result.offline { background: var(--scan-offline); }
+.scan-result.full { background: var(--scan-full); }
+.scan-result.not-yet-valid, .scan-result.expired { background: var(--scan-window); }
+.scan-result.queued { background: var(--scan-queued); }
+.scan-result .result-icon { width: 64px; height: 64px; color: #fff; }
 .scan-result .big { font-size: 52px; font-weight: 800; color: #fff; }
 .scan-result .num { font-size: 88px; font-weight: 800; color: #fff; line-height: 1; }
 .scan-result .holder { font-size: var(--font-size-xl); font-weight: 700; color: #fff; }

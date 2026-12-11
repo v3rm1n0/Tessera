@@ -58,6 +58,21 @@ export const CODES = {
   OWNER_NO_ASSIGNMENT: 'Owner does not need an assignment',
   INVALID_CODE: 'Invalid code',
   UNKNOWN_CODE: 'Unknown code',
+  CAPACITY_INVALID: 'Capacity must be a whole number of at least 1',
+  WINDOW_INVALID: 'Times must be YYYY-MM-DDTHH:MM and the start must not be after the end',
+  STATION_INVALID: 'Station data is invalid',
+  STATION_IN_USE: 'This station is in use and cannot be deleted',
+  STATION_NAME_TAKEN: 'A station with this name already exists',
+  STATION_NOT_FOUND: 'Station not found',
+  CLIENT_ID_INVALID: 'The client id is invalid',
+  IMPORT_ROWS_INVALID: 'Some rows could not be imported; nothing was changed',
+  IMPORT_TOO_LARGE: 'The import is too large',
+  STALE_SCAN: 'This scan is too old to be recorded',
+  BATCH_TOO_LARGE: 'Too many scans in one batch',
+  STREAM_LIMIT: 'Too many live connections, please try again later',
+  SECTION_FULL: 'Section is full',
+  CODE_NOT_YET_VALID: 'Code is not valid yet',
+  CODE_EXPIRED: 'Code has expired',
 };
 
 /** Throw (or pass to next) to answer with a specific status and code. */
