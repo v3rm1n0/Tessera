@@ -6,6 +6,7 @@ import { notifyEvent } from '../live.js';
 import { normalizeUuid } from '../codes.js';
 import { HttpError } from '../errors.js';
 import { IMPORT_TYPES, parseHolderRows } from '../holders-import.js';
+import { parseWindow, assertWindowOrder } from '../checks/window.js';
 
 /** Code management for event admins: search, holder names, revoking. */
 export const ticketsRouter = Router();
@@ -17,7 +18,8 @@ const MAX_PAGE = 200;
 
 const ITEM_COLUMNS = `
   t.uuid, t.section_id, s.name AS section, s.color, t.subsection_id, sub.name AS subsection,
-  t.holder, t.revoked_at, t.created_at`;
+  t.holder, t.revoked_at, t.created_at, t.valid_from, t.valid_until,
+  s.valid_from AS section_valid_from, s.valid_until AS section_valid_until`;
 const ITEM_FROM = `
   FROM tickets t
   JOIN sections s ON s.id = t.section_id
@@ -80,7 +82,12 @@ ticketsRouter.patch('/tickets/:uuid', manage, (req, res) => {
   if (ticket.event_archived_at) throw new HttpError(409, 'EVENT_ARCHIVED');
 
   const { holder, revoked } = req.body || {};
-  if (holder === undefined && revoked === undefined) throw new HttpError(400, 'NOTHING_TO_UPDATE');
+  const window = parseWindow(req.body);
+  if (holder === undefined && revoked === undefined && Object.keys(window).length === 0) {
+    throw new HttpError(400, 'NOTHING_TO_UPDATE');
+  }
+  const next = { valid_from: ticket.valid_from, valid_until: ticket.valid_until, ...window };
+  assertWindowOrder(next.valid_from, next.valid_until);
 
   let nextHolder = ticket.holder;
   let nextRevokedAt = ticket.revoked_at;
@@ -94,7 +101,8 @@ ticketsRouter.patch('/tickets/:uuid', manage, (req, res) => {
     nextRevokedAt = revoked ? (ticket.revoked_at ?? Date.now()) : null;
   }
 
-  db.prepare('UPDATE tickets SET holder = ?, revoked_at = ? WHERE uuid = ?').run(nextHolder, nextRevokedAt, uuid);
+  db.prepare('UPDATE tickets SET holder = ?, revoked_at = ?, valid_from = ?, valid_until = ? WHERE uuid = ?')
+    .run(nextHolder, nextRevokedAt, next.valid_from, next.valid_until, uuid);
   if ((ticket.revoked_at === null) !== (nextRevokedAt === null)) {
     audit(req, nextRevokedAt === null ? 'ticket.restore' : 'ticket.revoke', {
       eventId: ticket.event_id, target: uuid, details: { section: ticket.section },
@@ -102,7 +110,7 @@ ticketsRouter.patch('/tickets/:uuid', manage, (req, res) => {
   }
   notifyEvent(ticket.event_id);
   const { event_id: _eventId, event_archived_at: _archived, ...item } = ticket;
-  res.json({ ...item, holder: nextHolder, revoked_at: nextRevokedAt });
+  res.json({ ...item, ...next, holder: nextHolder, revoked_at: nextRevokedAt });
 });
 
 const importBody = express.raw({ type: IMPORT_TYPES, limit: '2mb' });
