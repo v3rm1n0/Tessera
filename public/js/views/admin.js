@@ -132,6 +132,17 @@ async function ownerBlock(reload) {
           },
         }, archived ? t('admin.unarchive') : t('admin.archive')),
         el('button', {
+          class: 'btn secondary sm', type: 'button', 'aria-label': t('clone.title', { event: ev.name }),
+          onclick: async () => {
+            const copy = await cloneDialog(ev);
+            if (!copy) return;
+            notify([t('clone.done', { event: copy.name }), copy.windows_reset ? t('clone.windowsReset') : '']
+              .filter(Boolean).join(' '), 'success');
+            await refreshUser();
+            reload();
+          },
+        }, t('clone.action')),
+        el('button', {
           class: 'btn danger sm',
           onclick: async () => {
             if (!await confirmDialog(t('admin.confirmDeleteEvent', { event: ev.name }))) return;
@@ -194,6 +205,49 @@ async function ownerBlock(reload) {
       ? el('div', { class: 'list' }, accountRows)
       : el('div', { class: 'empty' }, t('admin.noAccountsAtAll')),
     await activityBlock());
+}
+
+/**
+ * Asks for the copy's name and whether to take the assignments along, then clones the event.
+ * Resolves with the new event, or null when cancelled. Errors stay inside the dialog, since a
+ * toast would sit under the modal's backdrop.
+ */
+function cloneDialog(ev) {
+  return new Promise(resolve => {
+    const name = el('input', { type: 'text', value: t('clone.defaultName', { event: ev.name }), autocomplete: 'off' });
+    const assignments = el('input', { type: 'checkbox' });
+    const error = el('div', { class: 'error-text', role: 'alert', hidden: '' });
+    const cancel = el('button', { class: 'btn secondary', type: 'button' }, t('common.cancel'));
+    const submit = el('button', { class: 'btn', type: 'submit' }, t('clone.submit'));
+    const form = el('form', {},
+      el('div', { class: 'title mb-1' }, t('clone.title', { event: ev.name })),
+      el('label', { class: 'field' }, el('span', {}, t('clone.name')), name),
+      el('label', { class: 'checkbox-label' }, assignments, t('clone.assignments')),
+      el('p', { class: 'muted small mt-1' }, t('clone.notice')),
+      error,
+      el('div', { class: 'actions' }, cancel, submit));
+    const dialog = el('dialog', { class: 'confirm' }, form);
+    const done = value => { dialog.close(); dialog.remove(); resolve(value); };
+    cancel.addEventListener('click', () => done(null));
+    dialog.addEventListener('cancel', e => { e.preventDefault(); done(null); });
+    form.addEventListener('submit', async e => {
+      e.preventDefault();
+      submit.disabled = true;
+      error.hidden = true;
+      try {
+        done(await api.post(`/api/admin/events/${ev.id}/clone`, {
+          name: name.value, copy_assignments: assignments.checked,
+        }));
+      } catch (err) {
+        error.textContent = err.message;
+        error.hidden = false;
+        submit.disabled = false;
+      }
+    });
+    document.body.append(dialog);
+    dialog.showModal();
+    name.select();
+  });
 }
 
 /** Inline form of an account row: a generated password (editable) the Owner saves and hands over. */
