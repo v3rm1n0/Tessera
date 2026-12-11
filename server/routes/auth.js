@@ -1,60 +1,72 @@
 import { Router } from 'express';
 import { attemptLogin, login, logout, requireAuth } from '../auth.js';
-import { db } from '../db.js';
+import { db, hashPassword, verifyPassword } from '../db.js';
+import { audit } from '../audit.js';
+import { requirePassword } from '../validate.js';
+import { HttpError } from '../errors.js';
+import { createThrottle } from '../throttle.js';
 
 export const authRouter = Router();
 
-// In-memory brute-force throttle (single-process app). Failed logins are counted
-// per username and per source IP within a rolling window; too many block further
-// attempts until the window elapses. A successful login clears the counters.
-const WINDOW_MS = 15 * 60 * 1000;
-const MAX_PER_USER = 8;
-const MAX_PER_IP = 50;
-const attempts = new Map(); // key -> { count, resetAt }
-
-function count(key, now) {
-  const b = attempts.get(key);
-  return b && b.resetAt > now ? b.count : 0;
-}
-
-function fail(key, now) {
-  let b = attempts.get(key);
-  if (!b || b.resetAt <= now) { b = { count: 0, resetAt: now + WINDOW_MS }; attempts.set(key, b); }
-  b.count++;
-}
-
-// drop stale buckets lazily so the map can't grow without bound
-function sweep(now) {
-  if (attempts.size < 1000) return;
-  for (const [k, b] of attempts) if (b.resetAt <= now) attempts.delete(k);
-}
+// Failed logins are throttled per (ip, username), per username and per ip; see server/throttle.js.
+export const loginThrottle = createThrottle();
 
 authRouter.post('/login', (req, res) => {
   const { username, password } = req.body || {};
-  if (!username || !password) {
-    return res.status(400).json({ error: 'Username and password are required' });
+  if (typeof username !== 'string' || typeof password !== 'string' || !username || !password) {
+    throw new HttpError(400, 'CREDENTIALS_REQUIRED');
   }
   const now = Date.now();
-  sweep(now);
-  const ipKey = `ip:${req.ip}`;
-  const userKey = `user:${String(username).toLowerCase()}`;
-  const blocked = count(userKey, now) >= MAX_PER_USER || count(ipKey, now) >= MAX_PER_IP;
-  if (blocked) {
-    const reset = Math.max(attempts.get(userKey)?.resetAt || 0, attempts.get(ipKey)?.resetAt || 0);
-    res.setHeader('Retry-After', Math.ceil((reset - now) / 1000));
-    return res.status(429).json({ error: 'Too many attempts, please try again later' });
+  const verdict = loginThrottle.check(req.ip, username, now);
+  if (verdict.blocked) {
+    res.setHeader('Retry-After', verdict.retryAfter);
+    throw new HttpError(429, 'TOO_MANY_ATTEMPTS');
   }
 
   const user = attemptLogin(username, password);
   if (!user) {
-    fail(userKey, now);
-    fail(ipKey, now);
-    return res.status(401).json({ error: 'Invalid credentials' });
+    loginThrottle.fail(req.ip, username, now);
+    throw new HttpError(401, 'INVALID_CREDENTIALS');
   }
-  attempts.delete(userKey);
-  attempts.delete(ipKey);
+  loginThrottle.succeed(req.ip, username);
   const token = login(res, user.id);
   res.json({ id: user.id, username: user.username, role: user.role, token });
+});
+
+/**
+ * Changes the signed-in user's own password. Wrong current passwords count towards the login
+ * throttle; the device that changed it stays signed in, all other sessions end.
+ */
+authRouter.post('/me/password', requireAuth, (req, res) => {
+  const { current, next } = req.body || {};
+  if (typeof current !== 'string' || !current) throw new HttpError(400, 'CREDENTIALS_REQUIRED');
+  const newPassword = requirePassword(next);
+
+  const now = Date.now();
+  const verdict = loginThrottle.check(req.ip, req.user.username, now);
+  if (verdict.blocked) {
+    res.setHeader('Retry-After', verdict.retryAfter);
+    throw new HttpError(429, 'TOO_MANY_ATTEMPTS');
+  }
+  const { password_hash: hash } = db.prepare('SELECT password_hash FROM users WHERE id = ?').get(req.user.id);
+  if (!verifyPassword(current, hash)) {
+    loginThrottle.fail(req.ip, req.user.username, now);
+    throw new HttpError(403, 'CURRENT_PASSWORD_WRONG');
+  }
+  if (newPassword === current) throw new HttpError(400, 'PASSWORD_UNCHANGED');
+  loginThrottle.succeed(req.ip, req.user.username);
+
+  db.exec('BEGIN');
+  try {
+    db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(hashPassword(newPassword), req.user.id);
+    db.prepare('DELETE FROM sessions WHERE user_id = ? AND token != ?').run(req.user.id, req.sessionToken);
+    db.exec('COMMIT');
+  } catch (e) {
+    db.exec('ROLLBACK');
+    throw e;
+  }
+  audit(req, 'password.change', { target: req.user.username });
+  res.json({ ok: true });
 });
 
 authRouter.post('/logout', (req, res) => {
@@ -63,12 +75,13 @@ authRouter.post('/logout', (req, res) => {
 });
 
 authRouter.get('/me', requireAuth, (req, res) => {
-  const events = req.user.role === 'OWNER'
-    ? db.prepare('SELECT id, name, reset_time FROM events ORDER BY name').all()
+  const rows = req.user.role === 'OWNER'
+    ? db.prepare('SELECT id, name, reset_time, timezone, start_date, end_date, archived_at FROM events ORDER BY name').all()
     : db.prepare(`
-        SELECT e.id, e.name, e.reset_time FROM events e
+        SELECT e.id, e.name, e.reset_time, e.timezone, e.start_date, e.end_date, e.archived_at FROM events e
         JOIN event_assignments a ON a.event_id = e.id
         WHERE a.user_id = ? ORDER BY e.name
       `).all(req.user.id);
+  const events = rows.map(({ archived_at: archivedAt, ...event }) => ({ ...event, archived: archivedAt !== null }));
   res.json({ ...req.user, events });
 });

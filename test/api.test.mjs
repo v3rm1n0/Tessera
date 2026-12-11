@@ -61,11 +61,11 @@ test('owner can log in and create accounts + event', async () => {
   eventId = ev.data.id;
 
   assert.equal((await owner('POST', '/api/admin/users',
-    { username: 'eva', password: 'pw-eva', role: 'EVENT_ADMIN' })).status, 201);
+    { username: 'eva', password: 'pw-eva-1234', role: 'EVENT_ADMIN' })).status, 201);
   assert.equal((await owner('POST', '/api/admin/users',
-    { username: 'sam', password: 'pw-sam', role: 'SCANNER' })).status, 201);
+    { username: 'sam', password: 'pw-sam-1234', role: 'SCANNER' })).status, 201);
   assert.equal((await owner('POST', '/api/admin/users',
-    { username: 'out', password: 'pw-out', role: 'SCANNER' })).status, 201);
+    { username: 'out', password: 'pw-out-1234', role: 'SCANNER' })).status, 201);
 
   const users = (await owner('GET', '/api/admin/users')).data;
   const eva = users.find(u => u.username === 'eva');
@@ -75,9 +75,9 @@ test('owner can log in and create accounts + event', async () => {
 });
 
 test('non-owner cannot use owner endpoints', async () => {
-  await admin('POST', '/api/login', { username: 'eva', password: 'pw-eva' });
-  await scanner('POST', '/api/login', { username: 'sam', password: 'pw-sam' });
-  await outsider('POST', '/api/login', { username: 'out', password: 'pw-out' });
+  await admin('POST', '/api/login', { username: 'eva', password: 'pw-eva-1234' });
+  await scanner('POST', '/api/login', { username: 'sam', password: 'pw-sam-1234' });
+  await outsider('POST', '/api/login', { username: 'out', password: 'pw-out-1234' });
   assert.equal((await admin('POST', '/api/admin/events', { name: 'x' })).status, 403);
   assert.equal((await scanner('GET', '/api/admin/users')).status, 403);
 });
@@ -172,10 +172,11 @@ test('daily reset boundary: scans before the boundary do not count', async () =>
   assert.equal(dash.data.total_scans_today, 1);          // only uuids[1] remains
   assert.equal(dash.data.sections[0].doubles_today, 0);  // double was "yesterday"
 
-  // after the reset, the same code scans OK again and numbering restarts fresh
+  // after the reset, the same code scans OK again; numbers continue after the highest one still
+  // counted today (#2 of uuids[1]; the backdated #1 is yesterday's), so the next one is #3
   const rescan = await admin('POST', '/api/scan', { code: uuids[0] });
   assert.equal(rescan.data.status, 'OK');
-  assert.equal(rescan.data.scan_number, 2);
+  assert.equal(rescan.data.scan_number, 3);
 });
 
 test('resetBoundary math', () => {
@@ -238,7 +239,7 @@ test('admission card is defined once per event (EVENT_ADMIN only)', async () => 
   assert.equal(cfg0.status, 200);
   assert.equal(cfg0.data.event, 'Kongress 2026');
   assert.equal(cfg0.data.has_backdrop, false);
-  assert.equal(cfg0.data.total_tickets, 6); // 5 (Audio Video) + 1 (subsection ticket)
+  assert.equal(cfg0.data.total_tickets, 5); // the subsection's ticket went away with its subsection
   assert.match(cfg0.data.sample.color, /^#[0-9a-f]{6}$/i);
 
   assert.equal((await admin('PUT', `/api/events/${eventId}/card`,
@@ -249,8 +250,12 @@ test('admission card is defined once per event (EVENT_ADMIN only)', async () => 
 
   // flat ticket list for bulk generation carries color + label parts
   const tickets = (await admin('GET', `/api/events/${eventId}/card/tickets`)).data;
-  assert.equal(tickets.length, 6);
+  assert.equal(tickets.length, 5);
   assert.ok(tickets.every(t => /^#[0-9a-f]{6}$/i.test(t.color) && t.section === 'Audio Video'));
+  assert.ok(tickets.every(t => t.section_id === sectionId && t.subsection_id === null), 'tickets carry the ids a scope filter needs');
+  assert.deepEqual(cfg1.data.groups, [
+    { section_id: sectionId, section: 'Audio Video', subsection_id: null, subsection: null, count: 5 },
+  ]);
 
   // upload raw backdrop bytes
   const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
@@ -267,7 +272,7 @@ test('admission card is defined once per event (EVENT_ADMIN only)', async () => 
   assert.deepEqual(Buffer.from(await img.arrayBuffer()), png);
   const { token } = await (await fetch(base + '/api/login', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ username: 'eva', password: 'pw-eva' }),
+    body: JSON.stringify({ username: 'eva', password: 'pw-eva-1234' }),
   })).json();
   assert.equal((await fetch(base + `/api/events/${eventId}/card/backdrop`,
     { headers: { Authorization: `Bearer ${token}` } })).status, 200);
@@ -297,6 +302,8 @@ test('per-folder UUID excel groups by section and subsection', async () => {
   const direct = res.data.groups.find(g => g.section === 'Excel-Test' && !g.subsection);
   const subGrp = res.data.groups.find(g => g.section === 'Excel-Test' && g.subsection === 'Team A');
   assert.ok(direct && subGrp, 'a section-direct group and a subsection group');
+  assert.deepEqual([direct.section_id, direct.subsection_id], [sec.id, null]);
+  assert.deepEqual([subGrp.section_id, subGrp.subsection_id], [sec.id, sub.id]);
   for (const g of [direct, subGrp]) {
     const buf = Buffer.from(g.base64, 'base64');
     assert.equal(buf[0], 0x50); // 'P'
@@ -305,6 +312,31 @@ test('per-folder UUID excel groups by section and subsection', async () => {
   assert.equal((await owner('GET', `/api/events/${eventId}/card/xlsx`)).status, 403);
 
   await admin('DELETE', `/api/sections/${sec.id}`); // cleanup, cascades tickets + subsection
+});
+
+test('the card endpoint lists what can be exported, per section and subsection, with ids and counts', async () => {
+  const b = (await admin('POST', `/api/events/${eventId}/sections`, { name: 'Bühne' })).data;
+  const crewB = (await admin('POST', `/api/sections/${b.id}/subsections`, { name: 'crew b' })).data;
+  const crewA = (await admin('POST', `/api/sections/${b.id}/subsections`, { name: 'Crew A' })).data;
+  await admin('POST', `/api/sections/${b.id}/subsections`, { name: 'Empty' }); // nothing issued: not listed
+  await admin('POST', `/api/sections/${b.id}/tickets`, { count: 1 });
+  await admin('POST', `/api/sections/${b.id}/tickets`, { count: 2, subsection_id: crewB.id });
+  await admin('POST', `/api/sections/${b.id}/tickets`, { count: 3, subsection_id: crewA.id });
+
+  const { groups } = (await admin('GET', `/api/events/${eventId}/card`)).data;
+  const mine = groups.filter(g => g.section_id === b.id);
+  assert.deepEqual(mine, [
+    { section_id: b.id, section: 'Bühne', subsection_id: null, subsection: null, count: 1 },
+    { section_id: b.id, section: 'Bühne', subsection_id: crewA.id, subsection: 'Crew A', count: 3 },
+    { section_id: b.id, section: 'Bühne', subsection_id: crewB.id, subsection: 'crew b', count: 2 },
+  ], 'direct tickets first, then subsections in name order regardless of case');
+  assert.equal(groups.reduce((n, g) => n + g.count, 0), (await admin('GET', `/api/events/${eventId}/card`)).data.total_tickets);
+
+  const tickets = (await admin('GET', `/api/events/${eventId}/card/tickets`)).data.filter(t => t.section_id === b.id);
+  assert.equal(tickets.length, 6);
+  assert.equal(tickets.filter(t => t.subsection_id === crewA.id && t.subsection === 'Crew A').length, 3);
+
+  await admin('DELETE', `/api/sections/${b.id}`); // cleanup
 });
 
 test('sections, UUIDs and cards are EVENT_ADMIN-only', async () => {
@@ -335,14 +367,14 @@ test('owner creates an account directly inside an event', async () => {
 
   // duplicate username rolls back cleanly
   assert.equal((await owner('POST', `/api/admin/events/${eventId}/users`,
-    { username: 'gate1', password: 'x', role: 'SCANNER' })).status, 409);
+    { username: 'gate1', password: 'pw-gate1', role: 'SCANNER' })).status, 409);
 });
 
 test('bearer token authenticates the account switcher and downloads', async () => {
   const res = await fetch(base + '/api/login', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ username: 'eva', password: 'pw-eva' }),
+    body: JSON.stringify({ username: 'eva', password: 'pw-eva-1234' }),
   });
   const { token } = await res.json();
   assert.ok(token);

@@ -3,16 +3,17 @@
  * Usage: node server/reset-owner.js [new-password]
  * Without an argument a random password is generated and printed.
  */
-import { db, hashPassword, randomPassword } from './db.js';
+import { db, hashPassword, randomPassword, ownerBanner } from './db.js';
 import { runMigrations } from './migrate.js';
+import { MIN_PASSWORD } from './validate.js';
 
 // ensure the schema exists; the server does this on boot, but this script
 // may run first on a fresh install (idempotent — a no-op once migrated)
 runMigrations(db);
 
 const password = process.argv[2] || randomPassword();
-if (password.length < 6) {
-  console.error('Passwort muss mindestens 6 Zeichen haben.');
+if (password.length < MIN_PASSWORD) {
+  console.error(`Password must be at least ${MIN_PASSWORD} characters.`);
   process.exit(1);
 }
 
@@ -30,8 +31,4 @@ if (owner) {
   username = 'owner';
 }
 
-console.log('==============================================');
-console.log('  Owner-Passwort gesetzt:');
-console.log(`  Benutzer: ${username}`);
-console.log(`  Passwort: ${password}`);
-console.log('==============================================');
+console.log(ownerBanner({ username, password, heading: 'Owner password set' }));

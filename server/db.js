@@ -3,6 +3,10 @@ import { scryptSync, randomBytes, timingSafeEqual } from 'node:crypto';
 import path from 'node:path';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { MIN_PASSWORD } from './validate.js';
+import { resetBoundary } from './time.js';
+
+export { resetBoundary };
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, '..', 'data');
@@ -14,6 +18,26 @@ export const db = new DatabaseSync(
 
 // connection settings (the schema itself is created by server/migrate.js)
 db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
+
+let eventColumnList = null;
+
+/**
+ * SELECT list with every column of `events` except the card backdrop BLOB, which must never ride
+ * along in JSON responses or be read on every request. Computed lazily so it reflects the migrated schema.
+ */
+export function eventColumns() {
+  if (!eventColumnList) {
+    eventColumnList = db.prepare('PRAGMA table_info(events)').all()
+      .map(column => column.name)
+      .filter(name => name !== 'card_backdrop')
+      .join(', ');
+  }
+  return eventColumnList;
+}
+
+export function getEvent(id) {
+  return db.prepare(`SELECT ${eventColumns()} FROM events WHERE id = ?`).get(id);
+}
 
 /** Distinct, dashboard-friendly palette for randomly assigned section colors. */
 export const SECTION_COLORS = [
@@ -50,27 +74,30 @@ export function verifyPassword(password, stored) {
   return expected.length === actual.length && timingSafeEqual(expected, actual);
 }
 
-/** Timestamp (ms) of the most recent daily reset; "today" = scans with scanned_at >= this, so counts reset at the configured time without a cron job. */
-export function resetBoundary(resetTime, now = new Date()) {
-  const [h, m] = resetTime.split(':').map(Number);
-  const boundary = new Date(now);
-  boundary.setHours(h, m, 0, 0);
-  if (boundary.getTime() > now.getTime()) {
-    boundary.setDate(boundary.getDate() - 1);
-  }
-  return boundary.getTime();
+/** Start of "today" for an event: its last reset time on the wall clock of its own time zone. */
+export function eventBoundary(eventId) {
+  const ev = db.prepare('SELECT reset_time, timezone FROM events WHERE id = ?').get(eventId);
+  if (!ev) return null;
+  return resetBoundary(ev.reset_time, new Date(), ev.timezone);
 }
 
-export function eventBoundary(eventId) {
-  const ev = db.prepare('SELECT reset_time FROM events WHERE id = ?').get(eventId);
-  if (!ev) return null;
-  return resetBoundary(ev.reset_time);
+/**
+ * The console box that shows the owner's credentials. A generated password is shown exactly once, so
+ * this is where an operator finds it (the journal, under systemd).
+ */
+export function ownerBanner({ username, password, heading = 'Owner account created' }) {
+  const rule = '='.repeat(46);
+  return [rule, `  ${heading}:`, `  Username: ${username}`, `  Password: ${password}`, rule].join('\n');
 }
 
 export function seedOwner() {
   const existing = db.prepare("SELECT COUNT(*) AS n FROM users WHERE role = 'OWNER'").get();
   if (existing.n > 0) return null;
-  const password = process.env.OWNER_PASSWORD || randomPassword();
+  const configured = process.env.OWNER_PASSWORD;
+  if (configured && configured.length < MIN_PASSWORD) {
+    throw new Error(`OWNER_PASSWORD must be at least ${MIN_PASSWORD} characters`);
+  }
+  const password = configured || randomPassword();
   db.prepare('INSERT INTO users (username, password_hash, role) VALUES (?, ?, ?)')
     .run('owner', hashPassword(password), 'OWNER');
   return { username: 'owner', password };

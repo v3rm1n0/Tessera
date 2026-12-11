@@ -14,13 +14,19 @@ test('runMigrations builds the full schema and is idempotent', () => {
   const tables = new Set(
     db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all().map(r => r.name));
   for (const t of ['users', 'sessions', 'events', 'event_assignments', 'sections',
-    'tickets', 'scans', 'subsections', 'schema_migrations']) {
+    'tickets', 'scans', 'subsections', 'audit_log', 'schema_migrations']) {
     assert.ok(tables.has(t), `missing table ${t}`);
   }
   const cols = t => db.prepare(`PRAGMA table_info(${t})`).all().map(c => c.name);
   assert.ok(cols('sections').includes('color'));
   assert.ok(cols('tickets').includes('subsection_id'));
   assert.ok(cols('events').includes('card_title') && cols('events').includes('card_backdrop'));
+  assert.ok(cols('events').includes('timezone'));
+  assert.ok(cols('tickets').includes('holder') && cols('tickets').includes('revoked_at'));
+  assert.ok(cols('scans').includes('voided_at') && cols('scans').includes('voided_by'));
+  assert.ok(['start_date', 'end_date', 'archived_at'].every(c => cols('events').includes(c)));
+  const indexes = db.prepare('PRAGMA index_list(tickets)').all().map(i => i.name);
+  assert.ok(indexes.includes('idx_tickets_subsection'));
 
   // a second run applies nothing
   assert.deepEqual(runMigrations(db), []);
@@ -47,4 +53,11 @@ test('runMigrations is safe on a legacy DB that already has the schema', () => {
   assert.match(db.prepare('SELECT color FROM sections WHERE id = 1').get().color, /^#[0-9a-f]{6}$/i);
   // existing data preserved
   assert.equal(db.prepare('SELECT name FROM events WHERE id = 1').get().name, 'Alt');
+
+  // the reset time used to be read in the server's zone; that zone is now recorded explicitly
+  const serverZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  assert.equal(db.prepare('SELECT timezone FROM events WHERE id = 1').get().timezone, serverZone);
+  db.prepare("UPDATE events SET timezone = 'UTC' WHERE id = 1").run();
+  assert.deepEqual(runMigrations(db), [], 'nothing runs twice');
+  assert.equal(db.prepare('SELECT timezone FROM events WHERE id = 1').get().timezone, 'UTC', 'a later choice is not overwritten');
 });

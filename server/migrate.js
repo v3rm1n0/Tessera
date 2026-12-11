@@ -142,6 +142,72 @@ export const MIGRATIONS = [
       }
     },
   },
+
+  {
+    id: '005-audit-log',
+    up(db) {
+      // event_id deliberately has no foreign key: entries about a deleted event must survive it
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS audit_log (
+          id       INTEGER PRIMARY KEY AUTOINCREMENT,
+          at       INTEGER NOT NULL DEFAULT (unixepoch('subsec') * 1000),
+          user_id  INTEGER REFERENCES users(id) ON DELETE SET NULL,
+          username TEXT NOT NULL DEFAULT '',
+          event_id INTEGER,
+          action   TEXT NOT NULL,
+          target   TEXT NOT NULL DEFAULT '',
+          details  TEXT NOT NULL DEFAULT ''
+        );
+        CREATE INDEX IF NOT EXISTS idx_audit_event ON audit_log(event_id, id);
+      `);
+    },
+  },
+
+  {
+    id: '006-event-timezone',
+    up(db) {
+      addColumn(db, 'events', 'timezone', "TEXT NOT NULL DEFAULT ''");
+      // the reset time used to be read in the server's own zone; record that zone explicitly so
+      // existing events behave exactly as before and no longer depend on the server's TZ
+      const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+      if (zone) db.prepare("UPDATE events SET timezone = ? WHERE timezone = ''").run(zone);
+    },
+  },
+
+  {
+    id: '007-ticket-holder-revoked',
+    up(db) {
+      addColumn(db, 'tickets', 'holder', "TEXT NOT NULL DEFAULT ''");
+      addColumn(db, 'tickets', 'revoked_at', 'INTEGER');
+    },
+  },
+
+  {
+    id: '008-scan-voids',
+    up(db) {
+      // a voided scan stays in the table (history, audit) but stops counting
+      addColumn(db, 'scans', 'voided_at', 'INTEGER');
+      addColumn(db, 'scans', 'voided_by', 'INTEGER REFERENCES users(id) ON DELETE SET NULL');
+    },
+  },
+
+  {
+    id: '009-ticket-subsection-index',
+    up(db) {
+      // per-subsection counts on the dashboard look tickets up by subsection
+      db.exec('CREATE INDEX IF NOT EXISTS idx_tickets_subsection ON tickets(subsection_id)');
+    },
+  },
+
+  {
+    id: '010-event-archive-dates',
+    up(db) {
+      // optional event period (YYYY-MM-DD) and the moment an event was archived (read-only afterwards)
+      addColumn(db, 'events', 'start_date', "TEXT NOT NULL DEFAULT ''");
+      addColumn(db, 'events', 'end_date', "TEXT NOT NULL DEFAULT ''");
+      addColumn(db, 'events', 'archived_at', 'INTEGER');
+    },
+  },
 ];
 
 /** Applies every not-yet-applied migration in order, each in its own transaction; returns the applied ids. */
@@ -166,7 +232,7 @@ export function runMigrations(db) {
       justApplied.push(migration.id);
     } catch (e) {
       db.exec('ROLLBACK');
-      throw new Error(`Migration ${migration.id} fehlgeschlagen: ${e.message}`);
+      throw new Error(`Migration ${migration.id} failed: ${e.message}`);
     }
   }
   return justApplied;
@@ -176,9 +242,9 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const { db } = await import('./db.js');
   const applied = runMigrations(db);
   if (applied.length) {
-    console.log(`${applied.length} Migration(en) angewendet:`);
+    console.log(`Applied ${applied.length} migration${applied.length === 1 ? '' : 's'}:`);
     for (const id of applied) console.log(`  ✓ ${id}`);
   } else {
-    console.log('Keine ausstehenden Migrationen – Schema ist aktuell.');
+    console.log('No pending migrations – the schema is up to date.');
   }
 }

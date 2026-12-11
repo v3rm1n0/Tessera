@@ -1,7 +1,10 @@
 import { randomBytes } from 'node:crypto';
-import { db, verifyPassword, hashPassword } from './db.js';
+import { db, verifyPassword, hashPassword, getEvent } from './db.js';
+import { HttpError } from './errors.js';
 
-const SESSION_TTL_MS = 12 * 60 * 60 * 1000; // 12h
+/** A session expires after this much inactivity; using it with less than half left starts the period over. */
+export const SESSION_TTL_MS = 12 * 60 * 60 * 1000; // 12h
+const SLIDE_BELOW_MS = SESSION_TTL_MS / 2;
 const COOKIE = 'tessera_session';
 
 // a real hash to verify against when the username is unknown, so a missing
@@ -12,19 +15,26 @@ const DUMMY_HASH = hashPassword(randomBytes(16).toString('hex'));
 // so http://localhost keeps working
 const SECURE = process.env.NODE_ENV === 'production' ? ' Secure;' : '';
 
-function parseCookies(req) {
-  const out = {};
-  for (const part of (req.headers.cookie || '').split(';')) {
+/** Value of one cookie from a Cookie header; undefined when absent or not decodable. */
+export function readCookie(header, name) {
+  for (const part of (header || '').split(';')) {
     const i = part.indexOf('=');
-    if (i > 0) out[part.slice(0, i).trim()] = decodeURIComponent(part.slice(i + 1).trim());
+    if (i > 0 && part.slice(0, i).trim() === name) {
+      try { return decodeURIComponent(part.slice(i + 1).trim()); }
+      catch { return undefined; }
+    }
   }
-  return out;
+  return undefined;
+}
+
+function sessionCookie(token) {
+  return `${COOKIE}=${token}; HttpOnly;${SECURE} SameSite=Strict; Path=/; Max-Age=${SESSION_TTL_MS / 1000}`;
 }
 
 /** Attaches req.user for a valid session. Sources, in order: bearer header, session cookie. */
 export function sessionMiddleware(req, res, next) {
   const bearer = (req.headers.authorization || '').match(/^Bearer (\w+)$/)?.[1];
-  const token = bearer || parseCookies(req)[COOKIE];
+  const token = bearer || readCookie(req.headers.cookie, COOKIE);
   if (token) {
     const row = db.prepare(`
       SELECT u.id, u.username, u.role, s.token, s.expires_at
@@ -32,9 +42,16 @@ export function sessionMiddleware(req, res, next) {
       WHERE s.token = ?
     `).get(token);
     if (row) {
-      if (row.expires_at > Date.now()) {
+      const now = Date.now();
+      if (row.expires_at > now) {
         req.user = { id: row.id, username: row.username, role: row.role };
         req.sessionToken = row.token;
+        if (row.expires_at - now < SLIDE_BELOW_MS) {
+          db.prepare('UPDATE sessions SET expires_at = ? WHERE token = ?').run(now + SESSION_TTL_MS, token);
+          // keep a cookie-based browser session alive too; bearer clients (the account switcher) keep
+          // their own token and must not have the shared cookie swapped under them
+          if (!bearer) res.setHeader('Set-Cookie', sessionCookie(token));
+        }
       } else {
         db.prepare('DELETE FROM sessions WHERE token = ?').run(token);
       }
@@ -47,9 +64,13 @@ export function login(res, userId) {
   const token = randomBytes(32).toString('hex');
   db.prepare('INSERT INTO sessions (token, user_id, expires_at) VALUES (?, ?, ?)')
     .run(token, userId, Date.now() + SESSION_TTL_MS);
-  res.setHeader('Set-Cookie',
-    `${COOKIE}=${token}; HttpOnly;${SECURE} SameSite=Strict; Path=/; Max-Age=${SESSION_TTL_MS / 1000}`);
+  res.setHeader('Set-Cookie', sessionCookie(token));
   return token;
+}
+
+/** Deletes expired session rows (they are otherwise only removed when someone presents them); returns how many. */
+export function purgeExpiredSessions(now = Date.now()) {
+  return Number(db.prepare('DELETE FROM sessions WHERE expires_at <= ?').run(now).changes);
 }
 
 export function logout(req, res) {
@@ -68,16 +89,14 @@ export function attemptLogin(username, password) {
 }
 
 export function requireAuth(req, res, next) {
-  if (!req.user) return res.status(401).json({ error: 'Not signed in' });
+  if (!req.user) throw new HttpError(401, 'NOT_SIGNED_IN');
   next();
 }
 
 export function requireRole(...roles) {
   return (req, res, next) => {
-    if (!req.user) return res.status(401).json({ error: 'Not signed in' });
-    if (!roles.includes(req.user.role)) {
-      return res.status(403).json({ error: 'Not authorized' });
-    }
+    if (!req.user) throw new HttpError(401, 'NOT_SIGNED_IN');
+    if (!roles.includes(req.user.role)) throw new HttpError(403, 'NOT_AUTHORIZED');
     next();
   };
 }
@@ -93,12 +112,16 @@ export function canAccessEvent(user, eventId) {
 
 export function requireEventAccess(req, res, next) {
   const eventId = Number(req.params.eventId);
-  const event = db.prepare('SELECT * FROM events WHERE id = ?').get(eventId);
-  if (!event) return res.status(404).json({ error: 'Event not found' });
-  if (!canAccessEvent(req.user, eventId)) {
-    return res.status(403).json({ error: 'Not authorized for this event' });
-  }
+  const event = getEvent(eventId);
+  if (!event) throw new HttpError(404, 'EVENT_NOT_FOUND');
+  if (!canAccessEvent(req.user, eventId)) throw new HttpError(403, 'NOT_AUTHORIZED_EVENT');
   req.event = event;
+  next();
+}
+
+/** After requireEventAccess / requireSectionAccess: archived events are read-only. */
+export function requireWritable(req, res, next) {
+  if (req.event?.archived_at) throw new HttpError(409, 'EVENT_ARCHIVED');
   next();
 }
 
@@ -106,11 +129,9 @@ export function requireEventAccess(req, res, next) {
 export function requireSectionAccess(req, res, next) {
   const section = db.prepare('SELECT * FROM sections WHERE id = ?')
     .get(Number(req.params.sectionId));
-  if (!section) return res.status(404).json({ error: 'Section not found' });
-  if (!canAccessEvent(req.user, section.event_id)) {
-    return res.status(403).json({ error: 'Not authorized for this event' });
-  }
+  if (!section) throw new HttpError(404, 'SECTION_NOT_FOUND');
+  if (!canAccessEvent(req.user, section.event_id)) throw new HttpError(403, 'NOT_AUTHORIZED_EVENT');
   req.section = section;
-  req.event = db.prepare('SELECT * FROM events WHERE id = ?').get(section.event_id);
+  req.event = getEvent(section.event_id);
   next();
 }
