@@ -10,7 +10,7 @@ import { uniqueSheetName } from '../xlsx.js';
 import { emptySheetName, excelHeaders, normalizeLang } from '../i18n.js';
 import { requireName } from '../validate.js';
 import { parseCapacity } from '../checks/capacity.js';
-import { parseWindow } from '../checks/window.js';
+import { parseWindow, assertWindowOrder } from '../checks/window.js';
 import { notifyEvent } from '../live.js';
 
 /** Event Admin functionality: sections, UUIDs and QR codes are managed exclusively by the event's admins. */
@@ -84,6 +84,8 @@ eventsRouter.patch('/sections/:sectionId', manage, requireSectionAccess, require
   if (name === undefined && color === undefined && Object.keys(extras).length === 0) {
     throw new HttpError(400, 'NOTHING_TO_UPDATE');
   }
+  assertWindowOrder(extras.valid_from === undefined ? req.section.valid_from : extras.valid_from,
+    extras.valid_until === undefined ? req.section.valid_until : extras.valid_until);
   const nextName = name === undefined ? req.section.name : requireName(name);
   if (color !== undefined && (typeof color !== 'string' || !COLOR_RE.test(color))) {
     throw new HttpError(400, 'COLOR_INVALID');

@@ -309,6 +309,13 @@ button.row:hover { background: var(--color-background-card); }
 .capacity-full .capacity-line > span:first-child { color: var(--color-text-primary); font-weight: var(--font-weight-semibold); }
 .inline-form input.capacity-input { flex: 0 1 160px; min-width: 110px; }
 
+/* validity windows */
+.window-field { display: flex; align-items: center; gap: var(--spacing-1-5); flex: 0 1 auto; }
+.inline-form .window-field input.window-input { flex: 1 1 auto; min-width: 190px; }
+.code-window { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--spacing-2); }
+.code-window > span { display: inline-flex; align-items: center; gap: var(--spacing-1); }
+.code-window-editor { margin: var(--spacing-3) 0; }
+
 /* section cards with nested subsection cards */
 .grow { flex: 1; min-width: 0; }
 .section-cards { display: flex; flex-direction: column; gap: var(--spacing-3); margin-top: var(--spacing-3); }
@@ -346,7 +353,7 @@ input.color-input {
 .btn.danger { background: var(--color-error-muted); color: var(--color-error); border: 1px solid var(--color-error); }
 .btn.sm { padding: var(--spacing-1) var(--spacing-3); font-size: var(--font-size-base); border-radius: var(--radius-inner); }
 
-input[type=text], input[type=password], input[type=number], input[type=time], input[type=date], input[type=search], select, textarea {
+input[type=text], input[type=password], input[type=number], input[type=time], input[type=date], input[type=datetime-local], input[type=search], select, textarea {
   background: var(--color-background-surface); color: var(--color-text-primary);
   border: 1px solid var(--color-border); border-radius: var(--radius-element);
   padding: var(--spacing-2) var(--spacing-3); width: 100%;

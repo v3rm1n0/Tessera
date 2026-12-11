@@ -9,7 +9,7 @@ const eventRoles = requireRole('EVENT_ADMIN', 'SCANNER');
 dashboardRouter.get('/events/:eventId/dashboard', eventRoles, requireEventAccess, (req, res) => {
   const since = resetBoundary(req.event.reset_time, undefined, req.event.timezone);
   const sections = db.prepare(`
-    SELECT s.id, s.name, s.color, s.capacity,
+    SELECT s.id, s.name, s.color, s.capacity, s.valid_from, s.valid_until,
            (SELECT COUNT(*) FROM tickets t WHERE t.section_id = s.id) AS ticket_count,
            (SELECT COUNT(*) FROM scans sc
              WHERE sc.section_id = s.id AND sc.result = 'OK' AND sc.voided_at IS NULL AND sc.scanned_at >= ?) AS scans_today,
