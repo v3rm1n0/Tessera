@@ -33,8 +33,8 @@ const isBlank = row => row.every(cell => cellText(cell) === '');
 
 /** { headerIndex, columns: { section, subsection, name, uuid } } (-1 for a missing column), or null. */
 function findHeader(rows) {
-  for (let r = 0; r < Math.min(rows.length, HEADER_SCAN_ROWS); r++) {
-    const cells = rows[r].map(cell => cellText(cell).toLowerCase());
+  for (let r = 0; r < rows.length && rows[r].number <= HEADER_SCAN_ROWS; r++) {
+    const cells = rows[r].cells.map(cell => cellText(cell).toLowerCase());
     const columns = Object.fromEntries(COLUMNS.map(column =>
       [column, cells.findIndex(cell => HEADER_MATCH[column].includes(cell))]));
     if (columns.section >= 0) return { headerIndex: r, columns };
@@ -101,13 +101,13 @@ codesImportRouter.post('/events/:eventId/codes/import', manage, requireEventAcce
   if (!IMPORT_TYPES.includes(type)) throw new HttpError(415, 'UNSUPPORTED_MEDIA_TYPE');
   const rows = await readSheetRows(Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0), type);
   const header = findHeader(rows);
-  if (!header) throw new HttpError(400, rows.some(row => !isBlank(row)) ? 'IMPORT_INVALID' : 'IMPORT_EMPTY');
+  if (!header) throw new HttpError(400, rows.some(row => !isBlank(row.cells)) ? 'IMPORT_INVALID' : 'IMPORT_EMPTY');
   const { headerIndex, columns } = header;
   const cell = (row, column) => (columns[column] >= 0 ? row[columns[column]] : '');
 
   const data = [];
-  for (let i = headerIndex + 1; i < rows.length; i++) {
-    if (!isBlank(rows[i])) data.push({ number: i + 1, row: rows[i] });
+  for (const { number, cells } of rows.slice(headerIndex + 1)) {
+    if (!isBlank(cells)) data.push({ number, row: cells });
   }
   if (data.length === 0) throw new HttpError(400, 'IMPORT_EMPTY');
   if (data.length > MAX_ROWS) throw new HttpError(413, 'IMPORT_TOO_LARGE');

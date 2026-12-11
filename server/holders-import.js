@@ -60,8 +60,8 @@ export function parseCsv(text) {
 }
 
 /**
- * One table (array of rows of strings) per worksheet. A row's index is its sheet row number - 1;
- * rows Excel stores as empty come back as [] so the numbers stay right.
+ * One table per worksheet, as { number, cells } rows. Only rows that hold something are listed:
+ * a sheet may name any row number, so gaps are never filled in.
  */
 async function xlsxTables(buffer) {
   const workbook = new ExcelJS.Workbook();
@@ -76,8 +76,7 @@ async function xlsxTables(buffer) {
     sheet.eachRow((row, number) => {
       const cells = [];
       row.eachCell({ includeEmpty: true }, (cell, col) => { cells[col - 1] = String(cell.text ?? ''); });
-      while (rows.length < number - 1) rows.push([]);
-      rows.push(Array.from(cells, value => value ?? ''));
+      rows.push({ number, cells: Array.from(cells, value => value ?? '') });
     });
     tables.push(rows);
   });
@@ -88,14 +87,14 @@ async function xlsxTables(buffer) {
 async function readSheetTables(buffer, contentType) {
   const type = String(contentType).split(';')[0].trim().toLowerCase();
   if (type === XLSX_MIME) return xlsxTables(buffer);
-  if (CSV_MIMES.includes(type)) return [parseCsv(buffer.toString('utf8'))];
+  if (CSV_MIMES.includes(type)) return [parseCsv(buffer.toString('utf8')).map((cells, i) => ({ number: i + 1, cells }))];
   throw new HttpError(415, 'UNSUPPORTED_MEDIA_TYPE');
 }
 
 /**
- * Rows of cells (strings) of an Excel or CSV upload: the first worksheet of a workbook, the whole
- * file for CSV. Row i is spreadsheet row i + 1, so rows Excel leaves empty are kept as [].
- * With `allSheets` it returns one such table per worksheet instead.
+ * The rows of an Excel or CSV upload as { number, cells } (cells are strings, number is the
+ * spreadsheet row, CSV records count from 1): the first worksheet of a workbook, the whole file
+ * for CSV. With `allSheets` it returns one such table per worksheet instead.
  */
 export async function readSheetRows(buffer, contentType, { allSheets = false } = {}) {
   const tables = await readSheetTables(buffer, contentType);
@@ -143,8 +142,7 @@ function holderPairs(rows) {
  */
 export async function parseHolderRows(buffer, contentType) {
   const tables = await readSheetRows(buffer, contentType, { allSheets: true });
-  // the [] placeholders keep row numbers for the code import; the holder reader never counted them
-  const pairs = tables.map(rows => rows.filter(row => row.length > 0)).flatMap(holderPairs);
+  const pairs = tables.map(rows => rows.map(row => row.cells)).flatMap(holderPairs);
   if (pairs.length === 0) throw new HttpError(400, 'IMPORT_EMPTY');
   return pairs;
 }

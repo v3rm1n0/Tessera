@@ -206,6 +206,31 @@ test('the filled-in template imports as it is', async () => {
   assert.deepEqual(imported.data, { created: 1, updated: 0, sections: [{ name: 'Video', created: 1, updated: 0 }] });
 });
 
+test('a tiny workbook with one cell far down the sheet is refused quickly by both imports', async () => {
+  const wb = new ExcelJS.Workbook();
+  wb.addWorksheet('Codes').getCell('A50000000').value = 'far away';
+  const body = Buffer.from(await wb.xlsx.writeBuffer());
+  const started = Date.now();
+  const codes = await upload(body);
+  assert.equal(codes.status, 400);
+  assert.equal(codes.data.code, 'IMPORT_INVALID');
+  const holders = await ev.admin('POST', `/api/events/${ev.id}/holders`, undefined,
+    { raw: body, headers: { 'Content-Type': XLSX } });
+  assert.equal(holders.status, 400);
+  assert.equal(holders.data.code, 'IMPORT_EMPTY');
+  assert.ok(Date.now() - started < 10_000, 'no row-by-row padding up to the far row');
+  assert.equal((await upload(Buffer.from('Section,Name\nAudio,Still Up\n'), CSV)).status, 200);
+});
+
+test('row numbers count the empty rows of a sheet', async () => {
+  const wb = new ExcelJS.Workbook();
+  const ws = wb.addWorksheet('Codes');
+  ws.getRow(3).values = ['Section', 'Name'];
+  ws.getRow(7).values = ['Nowhere', 'Gap'];
+  const res = await upload(Buffer.from(await wb.xlsx.writeBuffer()));
+  assert.deepEqual(res.data.errors, [{ row: 7, reason: 'SECTION_UNKNOWN' }]);
+});
+
 test('archived event refused', async () => {
   const archivedEv = await app.event(owner, 'Old');
   await archivedEv.admin('POST', `/api/events/${archivedEv.id}/sections`, { name: 'Audio' });
