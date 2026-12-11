@@ -25,6 +25,14 @@
 #      a health probe for monitoring:
 #        curl -fsS http://127.0.0.1:3000/healthz
 #
+# Update (later releases): run the update script from the installed copy. It
+# downloads the release, migrates the database through deploy/migrate.sh (backup
+# and rehearsal first), refreshes these unit files, and rolls back when the
+# migration or the health check fails:
+#   sudo /opt/tessera/deploy/update.sh            # latest release; or: vX.Y.Z
+#   sudo /opt/tessera/deploy/update.sh --rollback # previous version and database
+# Schema migrations alone: sudo /opt/tessera/deploy/migrate.sh [--check]
+#
 # The SQLite database lands in /var/lib/tessera (created automatically via
 # StateDirectory). Put a TLS reverse proxy (nginx/Caddy) in front — the
 # scanner needs HTTPS for camera access.
