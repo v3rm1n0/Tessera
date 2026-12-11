@@ -372,6 +372,8 @@ export const dict = {
     'audit.station.delete': 'Station gelöscht',
     'stations.noStation': 'Keine Station',
     'scan.station': 'Station dieses Geräts',
+    'log.allStations': 'Alle Stationen',
+    'history.byStation': 'Nach Station:',
 
     // --- offline queue ---
 
@@ -753,6 +755,8 @@ export const dict = {
     'audit.station.delete': 'Station deleted',
     'stations.noStation': 'No station',
     'scan.station': 'Station of this device',
+    'log.allStations': 'All stations',
+    'history.byStation': 'By station:',
 
     // --- offline queue ---
 

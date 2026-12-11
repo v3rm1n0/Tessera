@@ -19,21 +19,31 @@ const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.s
 
 const SCAN_COLUMNS = `
   sc.id, sc.scanned_at AS at, sc.result, sc.scan_number, sc.ticket_uuid AS uuid,
-  s.name AS section, sub.name AS subsection, t.holder, u.username AS scanner, sc.voided_at`;
+  s.name AS section, sub.name AS subsection, t.holder, u.username AS scanner, sc.voided_at,
+  sc.station_id, st.name AS station`;
 const SCAN_FROM = `
   FROM scans sc
   JOIN sections s ON s.id = sc.section_id
   JOIN tickets t ON t.uuid = sc.ticket_uuid
   LEFT JOIN subsections sub ON sub.id = t.subsection_id
-  LEFT JOIN users u ON u.id = sc.scanned_by`;
+  LEFT JOIN users u ON u.id = sc.scanned_by
+  LEFT JOIN stations st ON st.id = sc.station_id`;
 
-/** The WHERE clause shared by the log and the export: event, result, search text and day window. */
+/** The WHERE clause shared by the log and the export: event, result, station, search text and day window. */
 function scanFilters(req) {
   const where = ['s.event_id = ?'];
   const params = [req.event.id];
   if (req.query.result === 'OK' || req.query.result === 'DOUBLE') {
     where.push('sc.result = ?');
     params.push(req.query.result);
+  }
+  // station=none selects scans made without a station; anything that is not an id is ignored
+  const station = String(req.query.station ?? '');
+  if (station === 'none') {
+    where.push('sc.station_id IS NULL');
+  } else if (/^[1-9]\d*$/.test(station)) {
+    where.push('sc.station_id = ?');
+    params.push(Number(station));
   }
   const q = String(req.query.q ?? '').trim().toLowerCase();
   if (q) {
@@ -106,7 +116,7 @@ reportsRouter.get('/events/:eventId/scans.xlsx', manage, requireEventAccess, asy
 
   const workbook = new ExcelJS.stream.xlsx.WorkbookWriter({ stream: res });
   const sheet = workbook.addWorksheet('Scans');
-  const widths = [21, 24, 24, 38, 26, 12, 10, 18, 21];
+  const widths = [21, 24, 24, 38, 26, 12, 10, 18, 21, 18];
   sheet.columns = excelHeaders(lang, 'scans').map((header, i) => ({ header, width: widths[i] }));
   sheet.getColumn(1).numFmt = 'yyyy-mm-dd hh:mm:ss';
   sheet.getColumn(9).numFmt = 'yyyy-mm-dd hh:mm:ss';
@@ -116,7 +126,7 @@ reportsRouter.get('/events/:eventId/scans.xlsx', manage, requireEventAccess, asy
   for (const r of rows) {
     sheet.addRow([
       wallClockDate(r.at, zone), r.section, r.subsection ?? '', r.uuid, r.holder, resultLabel(lang, r.result),
-      r.scan_number ?? '', r.scanner ?? '', r.voided_at ? wallClockDate(r.voided_at, zone) : '',
+      r.scan_number ?? '', r.scanner ?? '', r.voided_at ? wallClockDate(r.voided_at, zone) : '', r.station ?? '',
     ]).commit();
   }
   await sheet.commit();

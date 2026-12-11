@@ -104,6 +104,33 @@ test('an archived event refuses station changes but still lists them', async () 
   assert.equal((await arch.scanner('GET', `/api/events/${arch.id}/stations`)).data.length, 1);
 });
 
+test('a scan with a station stores it and the log shows it', async () => {
+  const gate = await station(ev, 'Log Gate');
+  const [code] = await codes(ev, 1);
+  const ok = await scan(ev.scanner, code, gate.id);
+  assert.equal(ok.status, 'OK');
+  assert.equal(rowsOf(code)[0].station_id, gate.id);
+  assert.equal((await scan(ev.admin, code, gate.id)).status, 'DOUBLE');
+  assert.deepEqual(rowsOf(code).map(r => r.station_id), [gate.id, gate.id], 'the duplicate keeps the station too');
+
+  const log = await ev.admin('GET', `/api/events/${ev.id}/scans?station=${gate.id}`);
+  assert.equal(log.status, 200);
+  assert.equal(log.data.items.length, 2);
+  for (const item of log.data.items) {
+    assert.equal(item.station_id, gate.id);
+    assert.equal(item.station, 'Log Gate');
+  }
+
+  const [plain] = await codes(ev, 1);
+  assert.equal((await scan(ev.scanner, plain)).status, 'OK');
+  assert.equal(rowsOf(plain)[0].station_id, null, 'no station is allowed');
+  const none = await ev.admin('GET', `/api/events/${ev.id}/scans?station=none`);
+  assert.ok(none.data.items.some(i => i.uuid === plain));
+  assert.ok(none.data.items.every(i => i.station_id === null && i.station === null));
+  const all = await ev.admin('GET', `/api/events/${ev.id}/scans`);
+  assert.ok(all.data.items.some(i => i.uuid === plain) && all.data.items.some(i => i.uuid === code));
+});
+
 test('a station of another event is STATION_INVALID and not recorded', async () => {
   const foreign = await station(other, 'Foreign Gate');
   const [code] = await codes(ev, 1);
@@ -137,6 +164,54 @@ test('delete refused when in use, allowed when unused', async () => {
   assert.ok(auditActions().some(a => a.action === 'station.delete' && a.target === 'Idle'));
   assert.equal((await scan(ev.scanner, (await codes(ev, 1))[0], unused.id)).code, 'STATION_INVALID',
     'a deleted station can no longer be chosen');
+});
+
+test('history splits a day by station including No station', async () => {
+  const fresh = await app.event(owner, 'History');
+  const alpha = await station(fresh, 'alpha');
+  const beta = await station(fresh, 'Beta');
+  const list = await codes(fresh, 6);
+  await scan(fresh.scanner, list[0], beta.id);
+  await scan(fresh.scanner, list[1], alpha.id);
+  await scan(fresh.scanner, list[2], alpha.id);
+  await scan(fresh.scanner, list[3]);
+  await scan(fresh.scanner, list[0], alpha.id); // DOUBLE: not an OK scan
+  const voided = await scan(fresh.scanner, list[4], beta.id);
+  await fresh.admin('POST', `/api/scans/${voided.scan_id}/void`);
+
+  const history = await fresh.scanner('GET', `/api/events/${fresh.id}/history`);
+  assert.equal(history.status, 200);
+  assert.deepEqual(history.data.days[0].stations, [
+    { id: alpha.id, name: 'alpha', ok: 2 },
+    { id: beta.id, name: 'Beta', ok: 1 },
+    { id: null, name: null, ok: 1 },
+  ]);
+});
+
+test('scans.xlsx has a Station column', async () => {
+  const fresh = await app.event(owner, 'Export');
+  const gate = await station(fresh, 'Export Gate');
+  const [a, b] = await codes(fresh, 2);
+  await scan(fresh.scanner, a, gate.id);
+  await scan(fresh.scanner, b);
+
+  const load = async query => {
+    const res = await fresh.admin('GET', `/api/events/${fresh.id}/scans.xlsx${query}`);
+    assert.equal(res.status, 200);
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(res.data);
+    return wb.worksheets[0];
+  };
+  const sheet = await load('');
+  const header = sheet.getRow(1).values.slice(1);
+  assert.equal(header.at(-1), 'Station');
+  const col = header.length;
+  assert.equal(sheet.getRow(2).getCell(col).value, 'Export Gate');
+  assert.equal(sheet.getRow(3).getCell(col).value ?? '', '');
+  assert.equal((await load('?lang=de')).getRow(1).values.slice(1).at(-1), 'Station');
+
+  const filtered = await load(`?station=${gate.id}`);
+  assert.equal(filtered.rowCount, 2, 'the station filter applies to the export');
 });
 
 test('the remembered station is kept only while it exists', () => {
