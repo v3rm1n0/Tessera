@@ -177,9 +177,10 @@ a { color: var(--color-accent); text-decoration: none; }
   .sidebar {
     position: fixed; left: 0; top: 0; z-index: 40;
     transform: translateX(-100%);
-    transition: transform 0.2s ease;
+    visibility: hidden; /* a closed drawer must not be reachable by keyboard or screen reader */
+    transition: transform 0.2s ease, visibility 0s linear 0.2s;
   }
-  .sidebar.open { transform: translateX(0); box-shadow: var(--shadow-high); }
+  .sidebar.open { transform: translateX(0); visibility: visible; transition-delay: 0s; box-shadow: var(--shadow-high); }
   .burger {
     display: grid; place-items: center;
     background: none; border: none; color: var(--color-text-primary);
@@ -335,12 +336,13 @@ input[type=text], input[type=password], input[type=number], input[type=time], in
   padding: var(--spacing-2) var(--spacing-3); width: 100%;
   font-family: inherit;
 }
-textarea { resize: vertical; line-height: 1.5; }
+textarea { resize: vertical; line-height: 1.5; font: inherit; }
 input:focus, select:focus, textarea:focus { outline: 2px solid var(--color-accent); outline-offset: -1px; }
 label.field { display: block; margin-bottom: var(--spacing-3); font-size: var(--font-size-base); color: var(--color-text-secondary); }
 label.field > span { display: block; margin-bottom: var(--spacing-1-5); }
 .inline-form { display: flex; gap: var(--spacing-2); align-items: center; }
 .inline-form input, .inline-form select { width: auto; flex: 1; }
+.inline-form .btn { white-space: nowrap; }
 
 .section-head { display: flex; align-items: center; gap: var(--spacing-3); margin: var(--spacing-7) 0 var(--spacing-3); }
 .section-head h2 { font-size: var(--font-size-base); margin: 0; flex: 1; color: var(--color-text-secondary); text-transform: uppercase; letter-spacing: 0.05em; }
@@ -550,6 +552,11 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline-offs
 .btn:active, .btn-icon:active, .seg-btn:active, .account-item:active { filter: brightness(0.92); }
 .nav a:active, button.row:active { background: var(--color-background-card); }
 .account-trigger[aria-expanded="true"] { background: var(--color-background-card); }
+
+/* iOS zooms into any field below 16px when it gets focus */
+@media (pointer: coarse) {
+  input, select, textarea { font-size: max(16px, 1em); }
+}
 
 /* fingers need bigger targets than a mouse */
 @media (pointer: coarse) {
