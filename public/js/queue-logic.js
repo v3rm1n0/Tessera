@@ -22,6 +22,15 @@ export function clockOffset(dateHeader, localNow) {
 
 export const correctedNow = (offset, localNow) => localNow + offset;
 
+/**
+ * The client_ids of a sent chunk that may leave the queue. An INTERNAL answer means the server rolled the
+ * scan back without recording it, so that entry stays queued for the next sync.
+ */
+export function removable(part, results) {
+  const sent = new Set(part.map(e => e.client_id));
+  return results.filter(r => sent.has(r.client_id) && r.code !== 'INTERNAL').map(r => r.client_id);
+}
+
 export function summarize(results) {
   const counts = {};
   for (const r of results) counts[r.status] = (counts[r.status] ?? 0) + 1;

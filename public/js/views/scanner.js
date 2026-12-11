@@ -7,7 +7,7 @@ import { torchSupported, setTorch, createWakeLock, watchCamera } from '../camera
 import { loadVendor } from '../vendor.js';
 import { readStation, rememberedStation, rememberStation } from '../stations.js';
 import { queueAvailable, addEntry, listFor, removeEntries, countFor } from '../offline-queue.js';
-import { entriesFor, chunk, correctedNow, summarize } from '../queue-logic.js';
+import { entriesFor, chunk, correctedNow, summarize, removable } from '../queue-logic.js';
 import { formatInZone } from '../time-format.js';
 import { notify } from '../ui.js';
 
@@ -364,7 +364,7 @@ export async function renderScanner(content) {
 
   /**
    * Sends this user's queued scans for this event in captured order. An entry leaves the queue once the
-   * server answered it, whatever the answer; a chunk whose request failed stays for the next try.
+   * server answered it with anything but INTERNAL; a chunk whose request failed stays for the next try.
    */
   async function syncQueue() {
     const user = state.user;
@@ -392,7 +392,8 @@ export async function renderScanner(content) {
         }
         const ids = new Set(part.map(e => e.client_id));
         const answered = res.results.filter(r => ids.has(r.client_id));
-        await removeEntries(answered.map(r => r.client_id));
+        // an INTERNAL answer was rolled back, not recorded: it stays queued and is retried next sync
+        await removeEntries(removable(part, answered));
         for (const e of part) sent.set(e.client_id, e);
         results.push(...answered);
         if (!running) break;

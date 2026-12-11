@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { entriesFor, chunk, clockOffset, correctedNow, summarize } from '../public/js/queue-logic.js';
+import { entriesFor, chunk, clockOffset, correctedNow, summarize, removable } from '../public/js/queue-logic.js';
 
 const rec = (n, extra = {}) => ({ client_id: `c${n}`, user_id: 1, event_id: 7, code: `code${n}`, scanned_at: n, station_id: null, ...extra });
 
@@ -52,4 +52,18 @@ test('summarize counts per status and lists every non-OK result', () => {
   assert.deepEqual(counts, { OK: 2, DOUBLE: 1, FULL: 1, ERROR: 1 });
   assert.deepEqual(problems.map(p => p.client_id), ['b', 'd', 'e']);
   assert.deepEqual(summarize([]), { counts: {}, problems: [] });
+});
+
+test('removable keeps INTERNAL answers queued and drops every other answer', () => {
+  const part = [rec(1), rec(2), rec(3), rec(4)];
+  const results = [
+    { client_id: 'c1', status: 'OK' },
+    { client_id: 'c2', status: 'ERROR', code: 'INTERNAL' },
+    { client_id: 'c3', status: 'ERROR', code: 'STALE_SCAN' },
+    { client_id: 'c4', status: 'FULL' },
+    { client_id: 'elsewhere', status: 'OK' },
+  ];
+  assert.deepEqual(removable(part, results), ['c1', 'c3', 'c4']);
+  assert.deepEqual(removable(part, results.slice(0, 1)), ['c1'], 'a short response only removes answered ids');
+  assert.deepEqual(removable(part, []), []);
 });
