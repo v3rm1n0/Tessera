@@ -1,19 +1,22 @@
 import { api } from '../api.js';
 import { el, currentEvent } from '../app.js';
-import { t, dateLocale } from '../i18n.js';
+import { t, dateLocale, getLang } from '../i18n.js';
 import { buildQuery, ticketBadge } from '../codes-query.js';
 import { formatInZone } from '../time-format.js';
 import { notify, confirmDialog, loading } from '../ui.js';
+import { downloadFile } from '../download.js';
 import { windowInput, effectiveWindow, formatWall } from '../validity.js';
 
 const PAGE = 50;
 const SEARCH_DELAY_MS = 250;
 const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+const IMPORT_TIMEOUT_MS = 60_000;
+const MAX_IMPORT_ERRORS = 100; // the server lists at most this many row errors
 
 /** The code as printed on the card: the first 12 hex digits of the uuid. */
 const shortCode = uuid => uuid.slice(0, 13).toUpperCase();
 
-/** Codes of the current event: search, edit holders, revoke, see the scan history, import names. */
+/** Codes of the current event: search, edit holders, revoke, see the scan history, import names or codes. */
 export async function renderCodes(content) {
   const event = currentEvent();
   if (!event) {
@@ -50,6 +53,10 @@ export async function renderCodes(content) {
   });
   const importBtn = el('button', { class: 'btn secondary', type: 'button' }, t('codes.import'));
   const note = el('div', { class: 'muted small mb-1' });
+  const templateBtn = el('button', { class: 'btn secondary', type: 'button' }, t('import.template'));
+  const codesFile = el('input', { type: 'file', accept: `.xlsx,.csv,text/csv,${XLSX}`, hidden: '' });
+  const codesImportBtn = el('button', { class: 'btn secondary', type: 'button' }, t('import.upload'));
+  const importReport = el('div', { role: 'status' });
   const info = el('div', { class: 'muted small mb-1' });
   const list = el('div', { class: 'list' });
   const more = el('button', {
@@ -251,9 +258,58 @@ export async function renderCodes(content) {
     }
   });
 
+  /** The outcome of a code import: counts per section, or the rows that stopped it. */
+  function showImportResult(result) {
+    importReport.replaceChildren(el('div', { class: 'card card-block' },
+      el('div', { class: 'mb-1' }, el('strong', {}, t('import.done', result))),
+      result.sections.length > 0
+        ? el('div', { class: 'list' }, result.sections.map(s => el('div', { class: 'row' },
+            el('span', { class: 'grow' }, s.name),
+            el('span', { class: 'muted small' }, t('import.sectionCounts', s)))))
+        : null));
+  }
+
+  function showImportErrors(err) {
+    const rows = err.errors ?? [];
+    importReport.replaceChildren(el('div', { class: 'card card-block' },
+      el('div', { class: 'error-text' }, err.message),
+      rows.length > 0
+        ? el('div', { class: 'list' }, rows.map(({ row, reason }) => el('div', { class: 'row' },
+            el('span', { class: 'title' }, t('import.row', { row })),
+            el('span', { class: 'grow' }, t(`import.reason.${reason}`)))))
+        : null,
+      rows.length >= MAX_IMPORT_ERRORS ? el('p', { class: 'muted small mt-1' }, t('import.capped', { n: MAX_IMPORT_ERRORS })) : null));
+  }
+
+  templateBtn.addEventListener('click', () => {
+    downloadFile(`/api/events/${event.id}/codes-template.xlsx?lang=${getLang()}`, `codes-template-event-${event.id}.xlsx`)
+      .catch(notify);
+  });
+  codesImportBtn.addEventListener('click', () => codesFile.click());
+  codesFile.addEventListener('change', async () => {
+    const file = codesFile.files[0];
+    codesFile.value = '';
+    if (!file) return;
+    const type = /\.xlsx$/i.test(file.name) ? XLSX : 'text/csv';
+    codesImportBtn.disabled = true;
+    importReport.replaceChildren(el('div', { class: 'muted small mb-1' }, t('import.busy')));
+    try {
+      const result = await api.upload(`/api/events/${event.id}/codes/import`, await file.arrayBuffer(), type,
+        { timeoutMs: IMPORT_TIMEOUT_MS });
+      showImportResult(result);
+      await load(true);
+    } catch (err) {
+      showImportErrors(err);
+    } finally {
+      codesImportBtn.disabled = false;
+    }
+  });
+
   content.replaceChildren(
     el('div', { class: 'toolbar' }, search, sectionSelect, statusSelect, importBtn, fileInput),
-    note, info, list, more);
+    el('div', { class: 'toolbar' }, templateBtn, codesImportBtn, codesFile),
+    el('p', { class: 'muted small mb-1' }, t('import.hint')),
+    importReport, note, info, list, more);
   await load(true);
   return () => { clearTimeout(timer); seq++; };
 }

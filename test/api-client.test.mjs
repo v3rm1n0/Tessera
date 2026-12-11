@@ -42,6 +42,15 @@ test('an unknown code falls back to the server text', async () => {
   await assert.rejects(api.post('/x', {}), err => err.message === 'Server says no' && err.code === 'SOMETHING_NEW');
 });
 
+test('an error keeps the row errors of a rejected import', async () => {
+  const errors = [{ row: 3, reason: 'SECTION_UNKNOWN' }];
+  respond(400, { error: 'Some rows', code: 'IMPORT_ROWS_INVALID', errors });
+  await assert.rejects(api.upload('/x', 'a', 'text/csv'), err => {
+    assert.deepEqual(err.errors, errors);
+    return true;
+  });
+});
+
 test('a non-JSON error falls back to the generic message', async () => {
   respond(502, undefined);
   await assert.rejects(api.get('/x'), err => err.message === 'Error 502' && err.status === 502);

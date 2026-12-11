@@ -59,7 +59,10 @@ export function parseCsv(text) {
   return parseDelimited(source, delimiter);
 }
 
-/** One table (array of rows of strings) per worksheet. */
+/**
+ * One table per worksheet, as { number, cells } rows. Only rows that hold something are listed:
+ * a sheet may name any row number, so gaps are never filled in.
+ */
 async function xlsxTables(buffer) {
   const workbook = new ExcelJS.Workbook();
   try {
@@ -70,14 +73,32 @@ async function xlsxTables(buffer) {
   const tables = [];
   workbook.eachSheet(sheet => {
     const rows = [];
-    sheet.eachRow(row => {
+    sheet.eachRow((row, number) => {
       const cells = [];
       row.eachCell({ includeEmpty: true }, (cell, col) => { cells[col - 1] = String(cell.text ?? ''); });
-      rows.push(Array.from(cells, value => value ?? ''));
+      rows.push({ number, cells: Array.from(cells, value => value ?? '') });
     });
     tables.push(rows);
   });
   return tables;
+}
+
+/** The tables of an Excel (one per worksheet) or CSV (one) upload, by its content type. */
+async function readSheetTables(buffer, contentType) {
+  const type = String(contentType).split(';')[0].trim().toLowerCase();
+  if (type === XLSX_MIME) return xlsxTables(buffer);
+  if (CSV_MIMES.includes(type)) return [parseCsv(buffer.toString('utf8')).map((cells, i) => ({ number: i + 1, cells }))];
+  throw new HttpError(415, 'UNSUPPORTED_MEDIA_TYPE');
+}
+
+/**
+ * The rows of an Excel or CSV upload as { number, cells } (cells are strings, number is the
+ * spreadsheet row, CSV records count from 1): the first worksheet of a workbook, the whole file
+ * for CSV. With `allSheets` it returns one such table per worksheet instead.
+ */
+export async function readSheetRows(buffer, contentType, { allSheets = false } = {}) {
+  const tables = await readSheetTables(buffer, contentType);
+  return allSheets ? tables : (tables[0] ?? []);
 }
 
 /** Finds the uuid and name columns of a table and returns its { uuid, name } rows. */
@@ -120,12 +141,8 @@ function holderPairs(rows) {
  * 100 characters; rows without a uuid are ignored.
  */
 export async function parseHolderRows(buffer, contentType) {
-  const type = String(contentType).split(';')[0].trim().toLowerCase();
-  let tables;
-  if (type === XLSX_MIME) tables = await xlsxTables(buffer);
-  else if (CSV_MIMES.includes(type)) tables = [parseCsv(buffer.toString('utf8'))];
-  else throw new HttpError(415, 'UNSUPPORTED_MEDIA_TYPE');
-  const pairs = tables.flatMap(holderPairs);
+  const tables = await readSheetRows(buffer, contentType, { allSheets: true });
+  const pairs = tables.map(rows => rows.map(row => row.cells)).flatMap(holderPairs);
   if (pairs.length === 0) throw new HttpError(400, 'IMPORT_EMPTY');
   return pairs;
 }

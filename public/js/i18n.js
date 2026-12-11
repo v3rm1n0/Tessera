@@ -210,6 +210,7 @@ export const dict = {
     'audit.ticket.restore': 'Code entsperrt',
     'audit.scan.void': 'Scan rückgängig gemacht',
     'audit.holders.import': 'Namen importiert',
+    'audit.codes.import': 'Codes importiert',
     'audit.event.rename': 'Event umbenannt',
     'audit.event.archive': 'Event archiviert',
     'audit.event.unarchive': 'Event wiederhergestellt',
@@ -399,6 +400,20 @@ export const dict = {
     'dash.liveDown': 'Live-Verbindung unterbrochen, Aktualisierung alle 15 Sekunden',
 
     // --- bulk import ---
+    'import.template': 'Vorlage herunterladen',
+    'import.upload': 'Codes importieren …',
+    'import.hint': 'Spalten: Abteilung, Unterabteilung (optional), Name, UUID (optional). Ohne UUID wird ein neuer Code erzeugt; eine UUID dieses Events übernimmt nur den Namen. Excel oder CSV, höchstens 5000 Zeilen.',
+    'import.busy': 'Wird importiert …',
+    'import.done': '{created} Codes angelegt, {updated} Namen übernommen.',
+    'import.sectionCounts': '{created} angelegt, {updated} aktualisiert',
+    'import.row': 'Zeile {row}',
+    'import.capped': 'Nur die ersten {n} Fehler werden angezeigt.',
+    'import.reason.SECTION_UNKNOWN': 'Unbekannte Abteilung',
+    'import.reason.SUBSECTION_UNKNOWN': 'Unbekannte Unterabteilung',
+    'import.reason.UUID_INVALID': 'Keine gültige UUID',
+    'import.reason.UUID_OTHER_EVENT': 'Die UUID gehört zu einem anderen Event',
+    'import.reason.UUID_DUPLICATE_IN_FILE': 'Die UUID steht mehrfach in der Datei',
+    'import.reason.UUID_OTHER_SECTION': 'Der Code gehört zu einer anderen Abteilung oder Unterabteilung',
 
     // --- event clone ---
 
@@ -612,6 +627,7 @@ export const dict = {
     'audit.ticket.restore': 'Code restored',
     'audit.scan.void': 'Scan undone',
     'audit.holders.import': 'Names imported',
+    'audit.codes.import': 'Codes imported',
     'audit.event.rename': 'Event renamed',
     'audit.event.archive': 'Event archived',
     'audit.event.unarchive': 'Event unarchived',
@@ -801,6 +817,20 @@ export const dict = {
     'dash.liveDown': 'Live connection lost, refreshing every 15 seconds',
 
     // --- bulk import ---
+    'import.template': 'Download template',
+    'import.upload': 'Import codes …',
+    'import.hint': 'Columns: Section, Subsection (optional), Name, UUID (optional). A row without UUID creates a new code; a UUID of this event only sets the name. Excel or CSV, at most 5000 rows.',
+    'import.busy': 'Importing …',
+    'import.done': '{created} codes created, {updated} names applied.',
+    'import.sectionCounts': '{created} created, {updated} updated',
+    'import.row': 'Row {row}',
+    'import.capped': 'Only the first {n} errors are shown.',
+    'import.reason.SECTION_UNKNOWN': 'Unknown section',
+    'import.reason.SUBSECTION_UNKNOWN': 'Unknown subsection',
+    'import.reason.UUID_INVALID': 'Not a valid UUID',
+    'import.reason.UUID_OTHER_EVENT': 'The UUID belongs to another event',
+    'import.reason.UUID_DUPLICATE_IN_FILE': 'The UUID appears more than once in the file',
+    'import.reason.UUID_OTHER_SECTION': 'The code belongs to another section or subsection',
 
     // --- event clone ---
 

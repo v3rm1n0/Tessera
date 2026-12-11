@@ -7,12 +7,20 @@ const HEADERS = {
     scans: ['Time', 'Section', 'Subsection', 'UUID', 'Name', 'Result', 'Scan no.', 'Scanner', 'Voided', 'Station'],
     tickets: ['Section', 'Subsection', 'UUID', 'Created', 'Name (recipient)'],
     cardList: ['Section', 'UUID', 'Name (recipient)'],
+    codesImport: ['Section', 'Subsection', 'Name', 'UUID'],
   },
   de: {
     scans: ['Zeit', 'Abteilung', 'Unterabteilung', 'UUID', 'Name', 'Ergebnis', 'Scan-Nr.', 'Scanner', 'Rückgängig', 'Station'],
     tickets: ['Abteilung', 'Unterabteilung', 'UUID', 'Erstellt', 'Name (Empfänger)'],
     cardList: ['Abteilung', 'UUID', 'Name (Empfänger)'],
+    codesImport: ['Abteilung', 'Unterabteilung', 'Name', 'UUID'],
   },
+};
+
+// the two sheets of the code import template: codes to fill in, and the sections to pick from
+const TEMPLATE_SHEETS = {
+  en: ['Codes', 'Sections'],
+  de: ['Codes', 'Abteilungen'],
 };
 
 // the sheet of an event that has no sections yet
@@ -34,6 +42,15 @@ export function emptySheetName(lang) {
 
 export function excelHeaders(lang, sheet) {
   return HEADERS[normalizeLang(lang)][sheet];
+}
+
+/** The header of an Excel column in every language, e.g. ['Section', 'Abteilung']. */
+export function headerNames(sheet, column) {
+  return Object.values(HEADERS).map(headers => headers[sheet][column]);
+}
+
+export function templateSheetNames(lang) {
+  return TEMPLATE_SHEETS[normalizeLang(lang)];
 }
 
 export function resultLabel(lang, result) {
