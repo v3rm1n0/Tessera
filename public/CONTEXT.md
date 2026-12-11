@@ -33,4 +33,4 @@ DOM and canvas output only. Nothing is persisted except localStorage keys prefix
 
 ## Check
 
-`bun run test`: `frontend-syntax`, `i18n`, `theme` and `card-render` suites. Views cannot be imported under Node, so a UI change also needs a manual look in a browser.
+`bun run test`: `frontend-syntax`, `i18n`, `theme` and `card-render` suites. Views cannot be imported under Node, so a UI change also runs `bun run test:browser` (see [../test/CONTEXT.md](../test/CONTEXT.md)) and needs a manual look.
