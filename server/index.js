@@ -109,6 +109,9 @@ export function createApp({ healthCheck = () => db.prepare('SELECT 1').get() } =
   // whatever is left under /api is a JSON 404, never the app shell
   app.use('/api', (req, res, next) => next(new HttpError(404, 'NOT_FOUND')));
 
+  // folder contracts for agents live next to the code but are not part of the app
+  app.use((req, res, next) => (path.basename(req.path) === 'CONTEXT.md' ? res.status(404).type('text/plain').send('Not found') : next()));
+
   app.use(express.static(PUBLIC_DIR, {
     setHeaders(res, file) {
       const folder = path.relative(PUBLIC_DIR, file).split(path.sep)[0];

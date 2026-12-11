@@ -31,6 +31,10 @@ function filesOnDisk(dir = PUBLIC) {
 
 // ---------------------------------------------------------------- manifest, icons, headers
 
+test('folder contracts are not served', async () => {
+  assert.equal((await get('/CONTEXT.md')).status, 404);
+});
+
 test('the manifest is served with its own media type and describes an installable app', async () => {
   const res = await get('/manifest.webmanifest');
   assert.equal(res.status, 200);
@@ -163,7 +167,7 @@ test('installing caches every file of the app and takes over at once', async () 
   const sw = loadServiceWorker(async request => { requested.push(new URL(request.url).pathname); return new Response('x'); });
   await sw.install();
   assert.equal(sw.self.skipped, true);
-  const expected = filesOnDisk().filter(file => file !== '/sw.js').sort();
+  const expected = filesOnDisk().filter(file => file !== '/sw.js' && file !== '/CONTEXT.md').sort();
   assert.deepEqual([...requested].sort(), expected, 'the list in sw.js matches the files below public/');
   assert.deepEqual([...(sw.caches.stores.get('tessera-static-v1')).keys()].map(url => new URL(url).pathname).sort(), expected);
 });
