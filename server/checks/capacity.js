@@ -10,14 +10,14 @@ export function parseCapacity(body) {
   return { capacity };
 }
 
-/** Null when the ticket's section has room since `since`, else the FULL result. */
-export function checkCapacity(ticket, since) {
+/** Null when the ticket's section has room in [since, until), else the FULL result. No until: up to now. */
+export function checkCapacity(ticket, since, until = Infinity) {
   const { capacity } = db.prepare('SELECT capacity FROM sections WHERE id = ?').get(ticket.section_id);
   if (capacity == null) return null;
   // counted like the dashboard's scans_today, so the bar and the door agree
   const { admitted } = db.prepare(`
     SELECT COUNT(*) AS admitted FROM scans
-    WHERE section_id = ? AND result = 'OK' AND voided_at IS NULL AND scanned_at >= ?
-  `).get(ticket.section_id, since);
+    WHERE section_id = ? AND result = 'OK' AND voided_at IS NULL AND scanned_at >= ? AND scanned_at < ?
+  `).get(ticket.section_id, since, until);
   return admitted >= capacity ? { status: 'FULL', capacity, admitted } : null;
 }

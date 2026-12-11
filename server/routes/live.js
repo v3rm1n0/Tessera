@@ -1,9 +1,9 @@
 import { Router } from 'express';
-import { requireRole, requireEventAccess, findSession } from '../auth.js';
+import { requireRole, requireEventAccess, findSession, canAccessEvent } from '../auth.js';
 import { HttpError } from '../errors.js';
 import { subscribe } from '../live.js';
 
-/** Interval of the keep-alive comment, which is also when the session is checked again. */
+/** Interval of the keep-alive comment, which is also when the session and event access are checked again. */
 export const HEARTBEAT_MS = Number(process.env.LIVE_HEARTBEAT_MS) || 25_000;
 export const MAX_STREAMS_PER_USER = 10;
 
@@ -29,9 +29,13 @@ liveRouter.get('/events/:eventId/stream', eventRoles, requireEventAccess, (req, 
   res.flushHeaders();
   res.write(': connected\n\n');
 
-  const unsubscribe = subscribe(req.event.id, () => res.write('data: {"type":"changed"}\n\n'));
+  const unsubscribe = subscribe(req.event.id, () => {
+    if (!res.writableEnded) res.write('data: {"type":"changed"}\n\n');
+  });
   const heartbeat = setInterval(() => {
-    if (!findSession(req.sessionToken)) return res.end();
+    if (res.writableEnded) return;
+    const session = findSession(req.sessionToken);
+    if (!session || !canAccessEvent(session, req.event.id)) return res.end();
     res.write(': hb\n\n');
   }, HEARTBEAT_MS);
   heartbeat.unref();

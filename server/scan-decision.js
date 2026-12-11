@@ -85,6 +85,15 @@ const refusal = (ticket, { status, ...details }) => ({
 });
 
 /**
+ * The event day `at` falls in, as [since, until). Event days are 23 to 25 hours long, so the
+ * boundary at or before since + 26 h is the next one.
+ */
+function eventDay(eventId, at) {
+  const since = eventBoundary(eventId, new Date(at));
+  return [since, eventBoundary(eventId, new Date(since + 26 * 3_600_000))];
+}
+
+/**
  * A client that lost the response to a scan sends it again with the same client_id; it gets the
  * first answer back instead of a false DOUBLE against its own scan. The DOUBLE replay names the OK
  * row recorded before it (voided or not), because that is what the first answer named.
@@ -92,11 +101,12 @@ const refusal = (ticket, { status, ...details }) => ({
 function replay(row) {
   const ticket = db.prepare(`${TICKET_FOR_SCAN} WHERE t.uuid = ?`).get(row.ticket_uuid);
   if (row.result === 'OK') return okBody(ticket, row.id, row.scan_number);
+  const [since, until] = eventDay(ticket.event_id, row.scanned_at);
   const first = db.prepare(`
     SELECT scanned_by, scanned_at FROM scans
-    WHERE ticket_uuid = ? AND result = 'OK' AND id < ?
+    WHERE ticket_uuid = ? AND result = 'OK' AND id < ? AND scanned_at >= ? AND scanned_at < ?
     ORDER BY id DESC LIMIT 1
-  `).get(row.ticket_uuid, row.id);
+  `).get(row.ticket_uuid, row.id, since, until);
   return doubleBody(ticket, row.id, first);
 }
 
@@ -154,13 +164,13 @@ export function decideScan(user, rawCode, { at = Date.now(), clientId = null, st
 
 /** The part of a scan decision that must not interleave with another scan; runs inside BEGIN IMMEDIATE. */
 function admit(user, ticket, at, stationId, clientId) {
-  const since = eventBoundary(ticket.event_id, new Date(at));
+  const [since, until] = eventDay(ticket.event_id, at);
   // voided scans are as good as never made
   const prev = db.prepare(`
     SELECT * FROM scans
-    WHERE ticket_uuid = ? AND result = 'OK' AND voided_at IS NULL AND scanned_at >= ?
+    WHERE ticket_uuid = ? AND result = 'OK' AND voided_at IS NULL AND scanned_at >= ? AND scanned_at < ?
     ORDER BY scanned_at DESC LIMIT 1
-  `).get(ticket.uuid, since);
+  `).get(ticket.uuid, since, until);
 
   if (prev && prev.scanned_by === user.id && Math.abs(at - prev.scanned_at) <= DEBOUNCE_MS) {
     return { body: okBody(ticket, prev.id, prev.scan_number) };
@@ -174,15 +184,15 @@ function admit(user, ticket, at, stationId, clientId) {
     return { recorded: true, body: doubleBody(ticket, Number(info.lastInsertRowid), prev) };
   }
 
-  const full = checkCapacity(ticket, since);
+  const full = checkCapacity(ticket, since, until);
   if (full) return { body: refusal(ticket, full) };
 
   // numbers come from the highest one handed out today (voided scans included), so a number
   // taken back by an undo is never given to somebody else
   const { n } = db.prepare(`
     SELECT COALESCE(MAX(scan_number), 0) AS n FROM scans
-    WHERE section_id = ? AND result = 'OK' AND scanned_at >= ?
-  `).get(ticket.section_id, since);
+    WHERE section_id = ? AND result = 'OK' AND scanned_at >= ? AND scanned_at < ?
+  `).get(ticket.section_id, since, until);
   const scanNumber = n + 1;
 
   const info = db.prepare(`

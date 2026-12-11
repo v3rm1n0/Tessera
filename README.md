@@ -24,13 +24,16 @@ runs on Node.js (it relies on `node:sqlite`).
 | `bun run migrate` | Applies pending database migrations (see below) |
 | `bun run backup` | Backs up the database (see *Backups*) |
 | `bun run vendor` | Refreshes `public/vendor` from `node_modules` (see *Vendored libraries*) |
+| `bun run release <patch\|minor\|major\|X.Y.Z> [--dry-run]` | Cuts a release (maintainer only, see *Releases and updates*) |
 | `node server/reset-owner.js [password]` | Resets the owner password (see *Owner password recovery*) |
 
 Nix is only used for local development (via `flake.nix`); it is **not** the
 deployment target. Production deploys target Debian — see
 `deploy/tessera.service` for a ready-to-use systemd unit (Node.js via
 NodeSource, an `/opt/tessera` checkout, a dedicated system user via
-`DynamicUser`, and a `StateDirectory` for the database).
+`DynamicUser`, and a `StateDirectory` for the database). The first install
+follows the steps in the unit's header; later versions are installed with
+`deploy/update.sh` (see *Releases and updates*).
 
 On first start an **owner account** is created and its credentials are
 printed to the console (the password can be set via
@@ -51,7 +54,9 @@ DATA_DIR=/var/lib/tessera node server/migrate.js    # on the server
 ```
 
 The run is safe to repeat and also works against an already up-to-date
-database (existing structures are skipped).
+database (existing structures are skipped). On the server,
+`sudo deploy/migrate.sh` is the safer way: it takes a backup and rehearses the
+migrations on a copy first (see *Releases and updates*).
 
 > **Camera:** browsers only allow camera access over HTTPS or `localhost`.
 > For scanner phones on the LAN, put a TLS reverse proxy (e.g. Caddy) in
@@ -63,9 +68,10 @@ worker (`public/sw.js`) keeps the app files in a cache: they open at once and ar
 refreshed in the background, so after an update the new version is used from the
 second load on. Page loads go to the network first and fall back to the cached
 shell when the network is down or does not answer within 4 seconds; the API is
-never cached, so scanning still needs a connection (the scanner says so, and
-nothing is recorded). When the server cannot be reached the app shows a retry
-screen, stays signed in and tries again every 5 seconds.
+never cached. A scan whose request does not get through is queued on the phone
+and uploaded later (see *Offline scan queue*). When the server cannot be reached
+while the app starts (or is reloaded) it shows a retry screen, stays signed in and
+tries again every 5 seconds.
 
 Add new files under `public/` to the list in `public/sw.js` (a test fails until you
 do). The PNG icons are rendered from `public/icons/*.svg`:
@@ -101,9 +107,9 @@ cannot lock everybody out.
 
 | Role | Permissions |
 |---|---|
-| **Owner** | Administration only: create events, create Event Admin/Scanner accounts and assign them to events. **No** scanning and **no** dashboard. |
-| **Event Admin** | Responsible for their assigned events: create sections (with color) and subsections, generate UUIDs, design and export admission cards, Excel export, set the daily reset time. Also sees the dashboard/scanner. |
-| **Scanner** | Scanning + dashboard for the assigned events |
+| **Owner** | Administration only: create events (or copy an existing one), create Event Admin/Scanner accounts and assign them to events. **No** scanning and **no** dashboard. |
+| **Event Admin** | Responsible for their assigned events: create sections (with color, capacity and validity window) and subsections, generate or import UUIDs, design and export admission cards, Excel export, manage the scanner stations, set the daily reset time. Also sees the dashboard/scanner. |
+| **Scanner** | Scanning (with a station of their choice and an offline queue) + dashboard for the assigned events |
 
 Sections, UUIDs and admission cards are managed **only** by the Event Admin —
 the Owner has no access to those endpoints and lands directly in
@@ -158,8 +164,9 @@ password (the form suggests a generated one to hand over), and new accounts get 
 subsections (pencil next to the name); codes, scans and cards stay attached, and
 scan labels pick up the new name immediately.
 
-**Activity log:** administrative actions (accounts, events, assignments, sections,
-subsections, code generation, deletions, event settings) are recorded with who did
+**Activity log:** administrative actions (accounts, events, event copies, assignments,
+sections, subsections, stations, code generation and import, deletions, event settings)
+are recorded with who did
 them and shown to the Owner under Administration → Activity (`GET /api/admin/audit`).
 
 **Holders and revoking:** a code can carry the holder's name (shown to the
@@ -194,15 +201,159 @@ disappear at the reset.
 
 **Codes view:** event admins find any code by UUID fragment or holder name,
 filter by section or state, edit holder names inline, revoke or restore codes,
-open a code's scan history (and undo single scans) and import names from a sheet.
+set a code's own validity window, open a code's scan history (and undo single
+scans), import names from a sheet and import new codes (see *Bulk code import*).
 
 **Scan log:** event admins get a searchable log of every scan (who, when, which
-code, result, voided scans struck through), filterable by result and event day,
-with an Excel export of exactly what is filtered (`GET /api/events/:id/scans.xlsx`).
+code, result, station, voided scans struck through), filterable by result, station
+and event day, with an Excel export of exactly what is filtered
+(`GET /api/events/:id/scans.xlsx`).
 
 **Account switcher:** the area at the bottom of the sidebar lets several
 accounts be logged in at once ("Add account") and switched between with a
 click. Each account keeps its own session (bearer token).
+
+## Door operations
+
+### Capacity limits
+
+A section can have a capacity: a hard cap on how many people it admits per event
+day. The event admin sets it when creating the section or on the section's card in
+Administration (empty means no limit). The count is the section's admitted scans
+since the last reset (OK scans that were not voided, subsections included), the
+same number the dashboard shows. Once it reaches the cap, a new code is refused with
+a **Full** result that names the section and the count; nothing is recorded. A code
+that was already admitted today still gets *Duplicate*, not *Full*. Voiding a scan
+frees its place. The cap may be lowered below the current count; that only blocks
+further entry. Two phones cannot both take the last place.
+
+On the dashboard a capped section shows "admitted / capacity" with a bar, marked
+*Almost full* from 90 % and *Full* at the cap. Sections without a cap look as before.
+"Admitted" means admitted since the reset: Tessera has no check-out, so it does not
+know how many people are inside right now.
+
+### Validity windows
+
+A section can have a validity window ("Valid from", "Valid until"), and a single
+code can override either end (Codes view → code details; an empty field means "use
+the section's"). Either end may be left open. A code scanned before its window is
+refused as **Not yet valid**, one scanned after it as **Expired**; the scanner shows
+the time that applies, and nothing is recorded. A revoked code is reported as revoked
+first.
+
+The times are wall-clock times in the event's time zone, like the reset time. "From"
+is inclusive; "until" covers the whole minute (valid through HH:MM:59). Because the
+times are read in the event's zone, changing that zone moves every window, and the
+confirmation for a zone change says so. Copying an event does not copy windows (see
+*Event copies*).
+
+### Scanner stations
+
+The event admin keeps a list of stations per event ("Gate A", "Side door") in
+Administration. When an event has stations, the scanner shows a picker at the top;
+the choice is remembered per event on that device, and "No station" is allowed. Each
+scan stores its station, which shows in the scan log (with a filter), as a Station
+column in the attendance Excel export, and as per-station entries per day in
+*History*. A station that has scans cannot be deleted, only renamed.
+
+A station is chosen by the scanner on their phone. It is not tied to the account or
+the device and is not authenticated, so treat it as a label the scanner declares,
+not as proof of which door someone came through.
+
+### Offline scan queue
+
+When a scan request does not get through (no network, or the server does not
+answer), the scanner keeps the scan on the phone instead of dropping it. Only a
+failed request is queued: any answer from the server, an error included, is shown as
+it is. The queued scan shows as **Queued, not verified** (its own label and icon,
+never green) with the code and the time it was captured, and a bar counts the scans
+waiting to upload. A queued scan cannot be undone until it is uploaded.
+
+The queue lives in the browser's IndexedDB, per signed-in user and per event, and
+survives reloads. It is uploaded when the phone comes back online, when the scanner
+is opened with scans waiting, after the next scan the server answers, and with the
+*Sync now* button (`POST /api/scan/batch`, at most 200 per request). The capture time
+is corrected by the difference between the phone's clock and the server's, measured
+on the last answer the server gave. Each scan carries a random id, so a scan whose
+answer was lost on the way is not counted twice.
+
+The server decides each uploaded scan as if it were made at its capture time, in
+capture order: windows, duplicates and the day boundary are read at that time.
+Some consequences:
+
+- When two phones scanned the same code while offline, the first scan to reach the
+  server wins, even if the other was captured earlier. The later one comes back as a
+  duplicate with who admitted the code first and when.
+- Capacity applies at upload. The earliest captures get the remaining places; later
+  ones come back as *Full* and are not recorded, although that person may already be
+  through the door. The report tells the scanner to hand such entries to an event
+  admin.
+- A scan captured more than 5 minutes in the future, or more than 24 hours before the
+  event's current reset boundary, is refused as stale and not recorded.
+
+After an upload the scanner shows the count per outcome and lists everything that was
+not admitted, with its capture time. Answered entries leave the queue. Entries whose
+upload failed, or that the server failed to record (an internal error), stay queued
+and are tried again. Signing out with queued scans asks for confirmation; the scans
+stay on the device and upload when that account signs in there again. Another
+account's queued scans are never uploaded under the wrong name.
+
+Limits: the app itself needs the server to start, so a phone that is reloaded or
+reopened while offline shows the retry screen and cannot scan until the server
+answers again (the queue is kept). In a browser without IndexedDB (some private
+modes) nothing can be queued; the scanner then says so and a failed scan shows
+*No connection*, not recorded.
+
+### Live dashboard
+
+The dashboard updates within about a second of a scan, a void or a change to
+sections, codes or stations. It keeps a server-sent event stream open
+(`GET /api/events/:id/stream`, sent with the bearer token) that only says "something
+changed", and refetches the dashboard on each ping (at most once a second). A line
+under the dashboard says whether the live connection is up. When the stream drops,
+the client reconnects with a growing pause (up to 30 s) and polls every 15 seconds in
+the meantime. Streams are closed on sign-out, account switch, session expiry and when
+the view is left. One account may hold at most 10 open streams.
+
+The stream is not compressed and sends a comment every 25 seconds, so a reverse
+proxy with the usual 60-second read timeout keeps it open; the response carries
+`X-Accel-Buffering: no` for nginx. The changes are passed around inside the one
+Node.js process. That matches the systemd unit; if Tessera is ever run as several
+processes, this in-process bus (`server/live.js`) has to be replaced, or dashboards
+only see the scans of their own process.
+
+### Bulk code import
+
+Event admins can create many named codes at once (Codes view → *Download template*,
+*Import codes*). The template (`codes-template.xlsx`) has the columns Section,
+Subsection, Name and UUID, and a second sheet listing the event's sections and
+subsections. German headers work too, and so does the name column of the codes
+export. Upload the filled-in sheet as .xlsx or as a CSV (UTF-8; comma, semicolon or
+tab separated).
+
+Each row creates one code in the named section (and subsection) with the name as its
+holder. An empty UUID is generated; a given one must be a valid UUID. A UUID that
+already exists in this event only gets its holder updated: the code is never moved,
+and a row naming a different section or subsection for it is an error. A UUID of
+another event is an error. Unknown section or subsection names are errors; nothing is
+created on the fly.
+
+The import is all-or-nothing: if any row is wrong, nothing is imported and the reply
+lists up to 100 rows with their reasons (unknown section, invalid UUID, a UUID twice
+in the file, …). At most 5000 rows and 2 MB per file. Names longer than 100
+characters are cut. Archived events refuse the import. One activity log entry is
+written per import.
+
+### Event copies
+
+The Owner can copy an event (event tile → *Copy*) to set up a recurring event. The
+copy gets a new name and takes over the sections with their colors and capacities,
+the subsections, the admission card (title, text, background), the reset time, the
+time zone and the stations. The account assignments are copied only when asked
+(off by default). Codes, holders, scans, the start and end dates and the archived
+state are not copied; a copy of an archived event is active. Validity windows are not
+copied either, because they are fixed dates; set them again in the copy (the
+confirmation says so).
 
 ## Theme & language
 
@@ -241,12 +392,85 @@ file 0600). Under systemd, `deploy/tessera-backup.timer` runs it every night at 
 header of `deploy/tessera-backup.service` for installation and for restoring); copy the files off
 the machine as well, a backup on the same disk does not survive losing the disk.
 
+## Releases and updates
+
+**Cutting a release** (maintainer, on their own machine, not on the server):
+
+```sh
+bun run release patch --dry-run   # checks, install and tests only; prints the rest
+bun run release minor             # or: patch, major, X.Y.Z
+```
+
+`scripts/release.sh` refuses unless the checkout is on `main`, the working tree is
+clean, `main` matches `origin/main`, the new version is greater than the one in
+`package.json` and the tag `vX.Y.Z` exists neither locally nor on `origin`. It runs
+`bun install --frozen-lockfile` and `bun run test`, writes the version into
+`package.json`, commits `chore: bump version to X.Y.Z`, tags `vX.Y.Z`, shows what it is
+about to push and asks. With `y` it pushes `main` and the tag together; any other answer
+removes the commit and the tag again. The tag starts `.github/workflows/release.yml`,
+which runs the tests again and publishes the GitHub release.
+
+**Updating a server** (Debian, run with `sudo`):
+
+```sh
+sudo /opt/tessera/deploy/update.sh               # the latest GitHub release
+sudo /opt/tessera/deploy/update.sh v1.6.0        # a given release; --force reinstalls the same version
+sudo /opt/tessera/deploy/update.sh --rollback    # back to the previous version and database
+```
+
+`deploy/update.sh` needs no git on the server; it works with the release tarballs. It
+stops early when that version is already installed (unless `--force`). Otherwise it
+downloads the release into `/opt/tessera.new`, runs
+`bun install --frozen-lockfile --production` there, stops `tessera`, moves
+`/opt/tessera` to `/opt/tessera.prev` and the new copy into its place, and runs the new
+`deploy/migrate.sh`. If the migration fails, the old version is put back and started.
+Then it copies changed unit files (`tessera.service`, and the backup units where they are
+installed), runs `systemctl daemon-reload`, starts `tessera` and waits up to 30 seconds for
+`/healthz` (on 127.0.0.1, or the `HOST` from the env file, and its `PORT`; set
+`TESSERA_HEALTH_URL` to use another address). When the new version is not healthy, it
+puts the old code back and restores the database backup taken just before the
+migration.
+
+Exactly one previous version is kept. `--rollback` asks first, then swaps
+`/opt/tessera.prev` back in and restores the database backup taken before the last
+update: everything recorded since that update is lost. It works once per update; a
+second `--rollback` finds no backup and refuses.
+
+**Migrating on its own:** `sudo /opt/tessera/deploy/migrate.sh [--check]` takes a backup
+with `server/backup.js` (printed as `backup: <path>`), lists the pending migrations (and
+stops when there are none), rehearses them on a copy of that backup in a temporary
+folder, and only then migrates the real database. If the real run fails, it stops
+`tessera`, puts the backup back and leaves the service stopped until the cause is
+fixed. `--check` stops after the rehearsal and leaves the real database alone. Use it
+after a manual copy of the code, or to see what a release would apply. It does not stop
+the service while it migrates.
+
+Both server scripts read `DATA_DIR` and `BACKUP_DIR` (and `update.sh` also `HOST` and
+`PORT`) from `/etc/tessera/env`, the file the unit reads, so they work on the same
+database as the running service; `TESSERA_ENV_FILE` points them at another file. The
+file is parsed, not run as a shell script. With `DynamicUser`, they follow
+`/var/lib/tessera` into `/var/lib/private/tessera`.
+
+The first install still follows the rsync steps in the header of
+`deploy/tessera.service`. A server installed before these scripts existed has no
+`deploy/update.sh` yet: copy it once from the new release and run that copy, for
+example:
+
+```sh
+curl -fsSLo /tmp/update.sh https://raw.githubusercontent.com/v3rm1n0/Tessera/v1.6.0/deploy/update.sh
+sudo bash /tmp/update.sh v1.6.0
+```
+
+From then on the installed copy in `/opt/tessera/deploy/` is used.
+
 ## Flow
 
-1. Sign in as Owner → **Administration**: create an event, create accounts,
-   assign them.
-2. As Event Admin: create sections (with color) and optionally subsections,
-   generate UUIDs per level, design the admission card once and export the
+1. Sign in as Owner → **Administration**: create an event (or copy one), create
+   accounts, assign them.
+2. As Event Admin: create sections (with color, and optionally a capacity and a
+   validity window) and optionally subsections, add scanner stations if wanted,
+   generate UUIDs per level (or import named codes from a sheet), design the
+   admission card once and export the
    cards (all, or one section) as a PNG ZIP or print-ready PDF sheets, export
    UUIDs as Excel, set the reset time (default 00:00) and time zone.
 3. Scanners open **Scan** on their phone: the camera scans (a torch button where
@@ -256,14 +480,23 @@ the machine as well, a backup on the same disk does not survive losing the disk.
      if the code has one
    - **Duplicate** (orange) with the code, and who scanned it first and when
    - **Revoked** (purple) for a blocked code; nothing is recorded
+   - **Full** when the section reached its capacity; nothing is recorded (see
+     *Capacity limits*)
+   - **Not yet valid** / **Expired** outside the validity window, with the time
+     that applies; nothing is recorded (see *Validity windows*)
    - **Error** (red) for an unknown/invalid code
-   - **No connection** (grey) when the request did not get through; nothing is
-     recorded, scan again (a banner also shows while the device is offline)
+   - **Queued, not verified** when the request did not get through; the scan is
+     kept on the phone and uploaded later (see *Offline scan queue*; a banner also
+     shows while the device is offline)
+   - **No connection** (grey) only on a device that cannot queue scans; nothing is
+     recorded, scan again
 
    A bar above the buttons offers **Undo** for the last scan for a minute, and a
    code that will not scan can be typed in (keyboard button, see *Manual entry*).
-4. **Dashboard**: section and scan counters (today), clicking a section
-   shows the double-scanned codes with their UUIDs.
+   When the event has stations, the scanner picks theirs at the top.
+4. **Dashboard**: section and scan counters (today), updated live, with a
+   capacity bar for capped sections; clicking a section shows the double-scanned
+   codes with their UUIDs.
 
 Daily counters always cover the period since the last elapsed reset time —
 the reset happens exactly at the configured time, without a cron job. The reset
@@ -271,7 +504,8 @@ time is read on the wall clock of the event's own **time zone** (set next to the
 reset time; new events start in the server's zone), so a server running in UTC
 resets a Berlin event at Berlin midnight. Days around daylight-saving changes
 are 23 or 25 hours long. Changing the reset time or zone moves the current day
-window, so the app asks for confirmation.
+window (and a zone change also moves the validity windows), so the app asks for
+confirmation.
 
 Double-scan protection: the client ignores repeated reads of the same code
 for 6 s; the server repeats the same OK response within 5 s instead of
@@ -289,28 +523,37 @@ GET    /api/admin/audit              ?before=&limit=   activity log, newest firs
 PATCH  /api/admin/users/:id          { password }                    (Owner) reset a password
 POST   /api/me/password              { current, next }               any user, changes own password
 PATCH  /api/admin/events/:id         { name?, start_date?, end_date?, archived? }    (Owner)
+POST   /api/admin/events/:id/clone   { name, copy_assignments? }  copy the structure into a new event (Owner)
 PATCH  /api/events/:id               { reset_time?: "HH:MM", timezone?: "Europe/Berlin" }  (Event Admin)
-POST   /api/events/:id/sections      { name, color? }
-PATCH  /api/sections/:id             { name?, color? }
+POST   /api/events/:id/sections      { name, color?, capacity?, valid_from?, valid_until? }
+PATCH  /api/sections/:id             { name?, color?, capacity?, valid_from?, valid_until? }
+                                     capacity: integer >= 1 or null; windows: "YYYY-MM-DDTHH:MM" or null
 PATCH  /api/subsections/:id          { name }
 POST   /api/sections/:id/subsections { name }
 GET/DELETE subsections likewise
 POST   /api/sections/:id/tickets     { count: n, subsection_id? }
 GET    /api/sections/:id/tickets     GET /api/events/:id/tickets.xlsx?lang=de|en
 GET    /api/events/:id/tickets       ?q=&section=&subsection=&status=&limit=&offset=   (Event Admin)
-PATCH  /api/tickets/:uuid            { holder?, revoked? }                           (Event Admin)
+PATCH  /api/tickets/:uuid            { holder?, revoked?, valid_from?, valid_until? }  (Event Admin)
 POST   /api/events/:id/holders       raw .xlsx or .csv body, fills in holder names    (Event Admin)
+GET    /api/events/:id/codes-template.xlsx   ?lang=de|en   sheet for the code import  (Event Admin)
+POST   /api/events/:id/codes/import  raw .xlsx or .csv body, all-or-nothing          (Event Admin)
+GET    /api/events/:id/stations      (event roles)    POST { name }                  (Event Admin)
+PATCH  /api/stations/:id             { name }         DELETE likewise                (Event Admin)
 POST   /api/scans/:id/void           take back a scan (own scan within 60 s; admins: any)
 GET    /api/events/:id/card          PUT { title, text }             (once per event; GET also lists the exportable `groups`)
 POST/GET/DELETE /api/events/:id/card/backdrop   (image upload, raw)
 GET    /api/events/:id/card/tickets  flat list for the export, with section and subsection ids
 GET    /api/events/:id/card/xlsx     ?lang=de|en   one code list per folder (base64 xlsx) for the ZIP export
 GET    /api/events/:id/dashboard     GET /api/sections/:id/doubles   (event roles)
-GET    /api/events/:id/history       per-day totals, sections and hourly throughput (event roles)
-GET    /api/events/:id/scans         ?limit=&before=&result=&q=&day=                  (Event Admin) scan log
-GET    /api/events/:id/scans.xlsx    ?day=&lang=de|en                                 (Event Admin) attendance sheet
+GET    /api/events/:id/stream        server-sent events, "changed" pings for the dashboard (event roles)
+GET    /api/events/:id/history       per-day totals, sections, stations and hourly throughput (event roles)
+GET    /api/events/:id/scans         ?limit=&before=&result=&station=&q=&day=         (Event Admin) scan log
+GET    /api/events/:id/scans.xlsx    ?day=&result=&station=&q=&lang=de|en             (Event Admin) attendance sheet
+                                     station: a station id, or "none" for scans without one
 GET    /api/tickets/:code            full uuid or its first 12+ hex digits            (Event Admin) code + scan history
-POST   /api/scan                     { code }  a whole uuid or its first 12+ hex digits  (event roles)
+POST   /api/scan                     { code, client_id?, station_id? }  code: a whole uuid or its first 12+ hex digits  (event roles)
+POST   /api/scan/batch               { scans: [{ code, scanned_at, client_id, station_id? }] }  up to 200 queued scans (event roles)
 GET    /healthz                      no login: { status, version, uptime }, 503 when the database fails
 ```
 
@@ -342,7 +585,8 @@ bun run test
 ```
 
 The same command runs in CI (`.github/workflows/ci.yml`) on every push to `main` and on
-pull requests, and a release (a `v*` tag) is only created after it passed.
+pull requests, and a release (a `v*` tag, made with `bun run release`) is only created
+after it passed.
 
 ## License
 

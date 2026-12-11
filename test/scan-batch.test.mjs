@@ -212,3 +212,56 @@ test('only event admins and scanners may sync', async () => {
   assert.equal((await batch(app.as(null), [entry(code, 1000)])).status, 401);
   assert.equal((await batch(ev.admin, [entry(code, 1000)])).data.results[0].status, 'OK');
 });
+
+test('a queued scan from before the reset is judged against its own day', async () => {
+  const day = await app.event(owner, 'Reset');
+  const resetAt = new Date(Date.now() - 30 * 60_000);
+  const hhmm = resetAt.toISOString().slice(11, 16);
+  assert.equal((await day.admin('PATCH', `/api/events/${day.id}`, { reset_time: hhmm, timezone: 'UTC' })).status, 200);
+  const boundary = app.dbModule.eventBoundary(day.id);
+
+  const section = async (capacity = 1) => {
+    const sec = await day.admin('POST', `/api/events/${day.id}/sections`, { name: `R${++sectionCount}`, capacity });
+    return (await day.admin('POST', `/api/sections/${sec.data.id}/tickets`, { count: 3 })).data.uuids;
+  };
+
+  // today is full; yesterday had nobody
+  const [a, b, c] = await section(2);
+  const live = (await day.scanner('POST', '/api/scan', { code: a })).data;
+  assert.equal(live.status, 'OK');
+  assert.equal(live.scan_number, 1);
+  assert.equal((await day.scanner('POST', '/api/scan', { code: c })).data.status, 'OK');
+
+  const yesterdayA = entry(a, 2 * 3_600_000);
+  const yesterdayB = entry(b, 2 * 3_600_000 - 1000);
+  const res = await batch(day.scanner, [yesterdayA, yesterdayB]);
+  const ra = byClient(res.data.results, yesterdayA);
+  const rb = byClient(res.data.results, yesterdayB);
+  assert.equal(ra.status, 'OK', JSON.stringify(ra));
+  assert.equal(ra.scan_number, 1);
+  assert.equal(rb.status, 'OK', JSON.stringify(rb));
+  assert.equal(rb.scan_number, 2);
+  assert.equal(app.db.prepare('SELECT scan_number FROM scans WHERE id = ?').get(live.scan_id).scan_number, 1);
+
+  // a capture exactly at the boundary belongs to the new day, one just before it to the old one
+  const [x, y, z] = await section();
+  assert.equal((await day.scanner('POST', '/api/scan', { code: x })).data.status, 'OK');
+  const before = { code: y, scanned_at: boundary - 1, client_id: randomUUID() };
+  const at = { code: z, scanned_at: boundary, client_id: randomUUID() };
+  const edge = await batch(day.scanner, [before, at]);
+  assert.equal(byClient(edge.data.results, before).status, 'OK');
+  assert.equal(byClient(edge.data.results, at).status, 'FULL');
+
+  // a replayed DOUBLE from yesterday names yesterday's admission, even when today's was recorded in between
+  const [w] = await section();
+  const oldOk = entry(w, 3 * 3_600_000);
+  assert.equal((await batch(day.scanner, [oldOk])).data.results[0].status, 'OK');
+  assert.equal((await day.scanner('POST', '/api/scan', { code: w })).data.status, 'OK');
+  const oldDouble = entry(w, 2 * 3_600_000);
+  const double = (await batch(day.scanner, [oldDouble])).data.results[0];
+  assert.equal(double.status, 'DOUBLE');
+  assert.equal(double.first_scanned_at, oldOk.scanned_at);
+  const replayed = (await batch(day.scanner, [oldDouble])).data.results[0];
+  assert.equal(replayed.scan_id, double.scan_id);
+  assert.equal(replayed.first_scanned_at, oldOk.scanned_at);
+});
