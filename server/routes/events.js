@@ -9,6 +9,8 @@ import { canonicalTimeZone } from '../time.js';
 import { uniqueSheetName } from '../xlsx.js';
 import { emptySheetName, excelHeaders, normalizeLang } from '../i18n.js';
 import { requireName } from '../validate.js';
+import { parseCapacity } from '../checks/capacity.js';
+import { parseWindow } from '../checks/window.js';
 
 /** Event Admin functionality: sections, UUIDs and QR codes are managed exclusively by the event's admins. */
 export const eventsRouter = Router();
@@ -38,6 +40,18 @@ eventsRouter.patch('/events/:eventId', manage, requireEventAccess, requireWritab
 
 const COLOR_RE = /^#[0-9a-f]{6}$/i;
 
+// the only section columns the feature parsers may set; their names go into SQL as-is
+const SECTION_EXTRAS = ['capacity', 'valid_from', 'valid_until'];
+
+/** Optional section settings from a create/edit body, as { column: value }. */
+export function sectionExtras(body) {
+  const extras = { ...parseCapacity(body), ...parseWindow(body) };
+  for (const column of Object.keys(extras)) {
+    if (!SECTION_EXTRAS.includes(column)) throw new Error(`unexpected section column: ${column}`);
+  }
+  return extras;
+}
+
 eventsRouter.post('/events/:eventId/sections', manage, requireEventAccess, requireWritable, (req, res) => {
   const name = requireName(req.body?.name);
   const custom = req.body?.color;
@@ -45,11 +59,13 @@ eventsRouter.post('/events/:eventId/sections', manage, requireEventAccess, requi
     throw new HttpError(400, 'COLOR_INVALID');
   }
   const color = custom || pickSectionColor(req.event.id);
+  const extras = sectionExtras(req.body);
+  const columns = ['event_id', 'name', 'color', ...Object.keys(extras)];
   try {
-    const info = db.prepare('INSERT INTO sections (event_id, name, color) VALUES (?, ?, ?)')
-      .run(req.event.id, name, color);
+    const info = db.prepare(`INSERT INTO sections (${columns.join(', ')}) VALUES (${columns.map(() => '?').join(', ')})`)
+      .run(req.event.id, name, color, ...Object.values(extras));
     audit(req, 'section.create', { eventId: req.event.id, target: name });
-    res.status(201).json({ id: Number(info.lastInsertRowid), event_id: req.event.id, name, color });
+    res.status(201).json(db.prepare('SELECT * FROM sections WHERE id = ?').get(info.lastInsertRowid));
   } catch (e) {
     if (String(e.message).includes('UNIQUE')) {
       throw new HttpError(409, 'SECTION_EXISTS');
@@ -58,17 +74,21 @@ eventsRouter.post('/events/:eventId/sections', manage, requireEventAccess, requi
   }
 });
 
-/** Rename and/or recolor a section. */
+/** Rename, recolor or change the settings of a section. */
 eventsRouter.patch('/sections/:sectionId', manage, requireSectionAccess, requireWritable, (req, res) => {
   const { name, color } = req.body || {};
-  if (name === undefined && color === undefined) throw new HttpError(400, 'NOTHING_TO_UPDATE');
+  const extras = sectionExtras(req.body);
+  if (name === undefined && color === undefined && Object.keys(extras).length === 0) {
+    throw new HttpError(400, 'NOTHING_TO_UPDATE');
+  }
   const nextName = name === undefined ? req.section.name : requireName(name);
   if (color !== undefined && (typeof color !== 'string' || !COLOR_RE.test(color))) {
     throw new HttpError(400, 'COLOR_INVALID');
   }
   try {
-    db.prepare('UPDATE sections SET name = ?, color = ? WHERE id = ?')
-      .run(nextName, color ?? req.section.color, req.section.id);
+    const sets = ['name = ?', 'color = ?', ...Object.keys(extras).map(column => `${column} = ?`)];
+    db.prepare(`UPDATE sections SET ${sets.join(', ')} WHERE id = ?`)
+      .run(nextName, color ?? req.section.color, ...Object.values(extras), req.section.id);
   } catch (e) {
     if (String(e.message).includes('UNIQUE')) throw new HttpError(409, 'SECTION_EXISTS');
     throw e;

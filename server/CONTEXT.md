@@ -20,7 +20,10 @@ Reference: [../README.md](../README.md) for roles and the API overview.
 | `routes/admin.js` | Owner only: users, events, assignments |
 | `routes/events.js` | Event Admin: sections, subsections, UUIDs, admission card, Excel export |
 | `routes/dashboard.js` | counters and doubles for event roles |
-| `routes/scan.js` | `POST /api/scan` |
+| `routes/scan.js` | `POST /api/scan`, scan void |
+| `scan-decision.js` | `decideScan`: the order of checks for one scan, and its insert |
+| `checks/` | capacity, validity window and station hooks used by `decideScan` and the section routes |
+| `live.js` | in-process bus: `notifyEvent`, `subscribe` |
 
 ## Process
 
