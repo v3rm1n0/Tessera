@@ -11,6 +11,7 @@ import { emptySheetName, excelHeaders, normalizeLang } from '../i18n.js';
 import { requireName } from '../validate.js';
 import { parseCapacity } from '../checks/capacity.js';
 import { parseWindow } from '../checks/window.js';
+import { notifyEvent } from '../live.js';
 
 /** Event Admin functionality: sections, UUIDs and QR codes are managed exclusively by the event's admins. */
 export const eventsRouter = Router();
@@ -35,6 +36,7 @@ eventsRouter.patch('/events/:eventId', manage, requireEventAccess, requireWritab
   const next = { reset_time: req.event.reset_time, timezone: req.event.timezone, ...changes };
   db.prepare('UPDATE events SET reset_time = ?, timezone = ? WHERE id = ?').run(next.reset_time, next.timezone, req.event.id);
   audit(req, 'event.settings', { eventId: req.event.id, target: req.event.name, details: changes });
+  notifyEvent(req.event.id);
   res.json({ ...req.event, ...next });
 });
 
@@ -65,6 +67,7 @@ eventsRouter.post('/events/:eventId/sections', manage, requireEventAccess, requi
     const info = db.prepare(`INSERT INTO sections (${columns.join(', ')}) VALUES (${columns.map(() => '?').join(', ')})`)
       .run(req.event.id, name, color, ...Object.values(extras));
     audit(req, 'section.create', { eventId: req.event.id, target: name });
+    notifyEvent(req.event.id);
     res.status(201).json(db.prepare('SELECT * FROM sections WHERE id = ?').get(info.lastInsertRowid));
   } catch (e) {
     if (String(e.message).includes('UNIQUE')) {
@@ -96,6 +99,7 @@ eventsRouter.patch('/sections/:sectionId', manage, requireSectionAccess, require
   if (nextName !== req.section.name) {
     audit(req, 'section.rename', { eventId: req.event.id, target: nextName, details: { from: req.section.name } });
   }
+  notifyEvent(req.event.id);
   res.json(db.prepare('SELECT * FROM sections WHERE id = ?').get(req.section.id));
 });
 
@@ -103,6 +107,7 @@ eventsRouter.delete('/sections/:sectionId', manage, requireSectionAccess, requir
   const tickets = db.prepare('SELECT COUNT(*) AS n FROM tickets WHERE section_id = ?').get(req.section.id).n;
   db.prepare('DELETE FROM sections WHERE id = ?').run(req.section.id);
   audit(req, 'section.delete', { eventId: req.event.id, target: req.section.name, details: { tickets } });
+  notifyEvent(req.event.id);
   res.json({ ok: true });
 });
 
@@ -112,6 +117,7 @@ eventsRouter.post('/sections/:sectionId/subsections', manage, requireSectionAcce
     const info = db.prepare('INSERT INTO subsections (section_id, name) VALUES (?, ?)')
       .run(req.section.id, name);
     audit(req, 'subsection.create', { eventId: req.event.id, target: name, details: { section: req.section.name } });
+    notifyEvent(req.event.id);
     res.status(201).json({ id: Number(info.lastInsertRowid), section_id: req.section.id, name });
   } catch (e) {
     if (String(e.message).includes('UNIQUE')) {
@@ -141,6 +147,7 @@ eventsRouter.patch('/subsections/:id', manage, (req, res) => {
       eventId: sub.event_id, target: name, details: { from: sub.name, section: sub.section },
     });
   }
+  notifyEvent(sub.event_id);
   res.json({ id: sub.id, section_id: sub.section_id, name });
 });
 
@@ -167,6 +174,7 @@ eventsRouter.delete('/subsections/:id', manage, (req, res) => {
     audit(req, 'subsection.delete', {
       eventId: sub.event_id, target: sub.name, details: { section: sub.section, tickets: Number(changes) },
     });
+    notifyEvent(sub.event_id);
     res.json({ ok: true, deleted_tickets: Number(changes) });
   } catch (e) {
     db.exec('ROLLBACK');
@@ -207,6 +215,7 @@ eventsRouter.post('/sections/:sectionId/tickets', manage, requireSectionAccess, 
     eventId: req.event.id, target: req.section.name,
     details: subsectionName ? { count, subsection: subsectionName } : { count },
   });
+  notifyEvent(req.event.id);
   res.status(201).json({ created: count, uuids });
 });
 

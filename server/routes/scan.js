@@ -4,6 +4,7 @@ import { requireRole, canAccessEvent } from '../auth.js';
 import { audit } from '../audit.js';
 import { HttpError } from '../errors.js';
 import { decideScan } from '../scan-decision.js';
+import { notifyEvent } from '../live.js';
 
 export const scanRouter = Router();
 
@@ -37,5 +38,6 @@ scanRouter.post('/scans/:id/void', requireRole('EVENT_ADMIN', 'SCANNER'), (req, 
   audit(req, 'scan.void', {
     eventId: scan.event_id, target: scan.ticket_uuid, details: { result: scan.result, section: scan.section },
   });
+  notifyEvent(scan.event_id);
   res.json({ ok: true });
 });

@@ -2,6 +2,7 @@ import express, { Router } from 'express';
 import { db, resetBoundary } from '../db.js';
 import { requireRole, requireEventAccess, requireWritable, canAccessEvent } from '../auth.js';
 import { audit } from '../audit.js';
+import { notifyEvent } from '../live.js';
 import { normalizeUuid } from '../codes.js';
 import { HttpError } from '../errors.js';
 import { IMPORT_TYPES, parseHolderRows } from '../holders-import.js';
@@ -99,6 +100,7 @@ ticketsRouter.patch('/tickets/:uuid', manage, (req, res) => {
       eventId: ticket.event_id, target: uuid, details: { section: ticket.section },
     });
   }
+  notifyEvent(ticket.event_id);
   const { event_id: _eventId, event_archived_at: _archived, ...item } = ticket;
   res.json({ ...item, holder: nextHolder, revoked_at: nextRevokedAt });
 });
@@ -134,5 +136,6 @@ ticketsRouter.post('/events/:eventId/holders', manage, requireEventAccess, requi
     throw e;
   }
   audit(req, 'holders.import', { eventId: req.event.id, details: { updated, unknown, skipped } });
+  notifyEvent(req.event.id);
   res.json({ updated, unknown, skipped });
 });
