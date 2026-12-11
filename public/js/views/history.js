@@ -9,7 +9,7 @@ const CHART_PX = 64;
 const HOUR_MS = 3_600_000;
 const AXIS_EVERY = 6; // label every sixth hour slot
 
-/** Per-day history: totals, activity per section and a bar chart of OK scans per hour. */
+/** Per-day history: totals, activity per section and station, and a bar chart of OK scans per hour. */
 export async function renderHistory(content) {
   const event = currentEvent();
   if (!event) {
@@ -59,5 +59,12 @@ function dayCard(day, zone) {
           el('span', { class: 'chip' },
             el('span', { class: 'color-dot chip-dot', style: `background:${s.color}` }),
             `${s.name} `, el('strong', {}, String(s.ok)), s.doubles > 0 ? ` · ${s.doubles}×` : '')))
+      : null,
+    // a day where every scan went without a station says nothing about stations, so it shows none
+    day.stations.some(s => s.id !== null)
+      ? el('div', { class: 'chips' },
+          el('span', { class: 'muted small' }, t('history.byStation')),
+          day.stations.map(s =>
+            el('span', { class: 'chip' }, `${s.name ?? t('stations.noStation')} `, el('strong', {}, String(s.ok)))))
       : null);
 }

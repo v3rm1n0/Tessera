@@ -19,8 +19,13 @@ export async function renderLog(content) {
   content.replaceChildren(loading());
   let days;
   let zone;
+  let stations;
   try {
-    const history = await api.get(`/api/events/${event.id}/history`);
+    const [history, stationList] = await Promise.all([
+      api.get(`/api/events/${event.id}/history`),
+      api.get(`/api/events/${event.id}/stations`),
+    ]);
+    stations = stationList;
     days = history.days;
     zone = history.event.timezone || undefined;
   } catch (err) {
@@ -28,7 +33,7 @@ export async function renderLog(content) {
     return;
   }
 
-  const state = { q: '', result: '', day: '', items: [], next: null };
+  const state = { q: '', result: '', day: '', station: '', items: [], next: null };
   let seq = 0;
   let timer = 0;
   const fmt = (ms, options) => formatInZone(ms, options, zone, dateLocale());
@@ -45,6 +50,13 @@ export async function renderLog(content) {
     el('option', { value: '' }, t('log.allDays')),
     days.map(day => el('option', { value: day.start },
       fmt(day.start, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }))));
+  // only events that use stations get the filter; 'none' asks for scans made without one
+  const stationSelect = stations.length > 0
+    ? el('select', { 'aria-label': t('log.allStations') },
+        el('option', { value: '' }, t('log.allStations')),
+        stations.map(station => el('option', { value: station.id }, station.name)),
+        el('option', { value: 'none' }, t('stations.noStation')))
+    : null;
   const exportBtn = el('button', { class: 'btn secondary', type: 'button' }, t('log.export'));
   const list = el('div', { class: 'list' });
   const more = el('button', {
@@ -52,7 +64,7 @@ export async function renderLog(content) {
   }, t('admin.loadMore'));
   const info = el('div', { class: 'muted small mb-1' });
 
-  const filters = () => ({ q: state.q.trim(), result: state.result, day: state.day });
+  const filters = () => ({ q: state.q.trim(), result: state.result, day: state.day, station: state.station });
 
   async function load(reset) {
     const mine = ++seq;
@@ -80,6 +92,8 @@ export async function renderLog(content) {
     const voided = Boolean(item.voided_at);
     const label = item.subsection ? `${item.section} – ${item.subsection}` : item.section;
     const result = `${t(`codes.result.${item.result}`)}${item.scan_number ? ` #${item.scan_number}` : ''}`;
+    const who = voided ? `${item.scanner || '—'} · ${t('codes.voided')}` : (item.scanner || '—');
+    const station = item.station ?? (stations.length > 0 ? t('stations.noStation') : null);
     return el('div', { class: `log-row${voided ? ' voided' : ''}` },
       el('span', {}, fmt(item.at, { dateStyle: 'short', timeStyle: 'medium' })),
       el('span', { class: item.result === 'DOUBLE' ? 'log-double' : '' }, result),
@@ -87,7 +101,9 @@ export async function renderLog(content) {
         el('div', {}, label),
         el('div', { class: 'code-short' },
           `${item.uuid.slice(0, 13).toUpperCase()}${item.holder ? ` · ${item.holder}` : ''}`)),
-      el('span', { class: 'muted' }, voided ? `${item.scanner || '—'} · ${t('codes.voided')}` : (item.scanner || '—')));
+      el('div', { class: 'muted' },
+        el('div', {}, who),
+        station ? el('div', { class: 'small' }, station) : null));
   }
 
   search.addEventListener('input', () => {
@@ -96,6 +112,7 @@ export async function renderLog(content) {
   });
   resultSelect.addEventListener('change', () => { state.result = resultSelect.value; load(true); });
   daySelect.addEventListener('change', () => { state.day = daySelect.value; load(true); });
+  stationSelect?.addEventListener('change', () => { state.station = stationSelect.value; load(true); });
   more.addEventListener('click', () => load(false));
   exportBtn.addEventListener('click', () => {
     exportBtn.disabled = true;
@@ -107,7 +124,7 @@ export async function renderLog(content) {
   });
 
   content.replaceChildren(
-    el('div', { class: 'toolbar' }, search, resultSelect, daySelect, exportBtn),
+    el('div', { class: 'toolbar' }, search, resultSelect, daySelect, stationSelect, exportBtn),
     info, list, more);
   await load(true);
   return () => { clearTimeout(timer); seq++; };

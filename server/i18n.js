@@ -4,12 +4,12 @@
 
 const HEADERS = {
   en: {
-    scans: ['Time', 'Section', 'Subsection', 'UUID', 'Name', 'Result', 'Scan no.', 'Scanner', 'Voided'],
+    scans: ['Time', 'Section', 'Subsection', 'UUID', 'Name', 'Result', 'Scan no.', 'Scanner', 'Voided', 'Station'],
     tickets: ['Section', 'Subsection', 'UUID', 'Created', 'Name (recipient)'],
     cardList: ['Section', 'UUID', 'Name (recipient)'],
   },
   de: {
-    scans: ['Zeit', 'Abteilung', 'Unterabteilung', 'UUID', 'Name', 'Ergebnis', 'Scan-Nr.', 'Scanner', 'Rückgängig'],
+    scans: ['Zeit', 'Abteilung', 'Unterabteilung', 'UUID', 'Name', 'Ergebnis', 'Scan-Nr.', 'Scanner', 'Rückgängig', 'Station'],
     tickets: ['Abteilung', 'Unterabteilung', 'UUID', 'Erstellt', 'Name (Empfänger)'],
     cardList: ['Abteilung', 'UUID', 'Name (Empfänger)'],
   },

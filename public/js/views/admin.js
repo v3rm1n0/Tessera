@@ -287,7 +287,10 @@ async function eventBlock(reload) {
   if (!event) {
     return el('div', { class: 'empty' }, t('admin.noEventSelected'));
   }
-  const dash = await api.get(`/api/events/${event.id}/dashboard`);
+  const [dash, stations] = await Promise.all([
+    api.get(`/api/events/${event.id}/dashboard`),
+    api.get(`/api/events/${event.id}/stations`),
+  ]);
 
   const resetInput = el('input', { type: 'time', value: dash.event.reset_time, class: 'auto', 'aria-label': t('admin.dailyReset') });
   const zoneInput = el('input', {
@@ -467,5 +470,42 @@ async function eventBlock(reload) {
           downloadFile(`/api/events/${event.id}/tickets.xlsx?lang=${getLang()}`, `uuids-event-${event.id}.xlsx`)
             .catch(notify);
         },
-      }, t('admin.exportXlsx'))));
+      }, t('admin.exportXlsx'))),
+    stationsBlock(event, stations, reload));
+}
+
+/** The event's scanner stations: add, rename, and delete while no scan refers to them. */
+function stationsBlock(event, stations, reload) {
+  const name = el('input', { type: 'text', placeholder: t('stations.namePh'), 'aria-label': t('stations.namePh') });
+  const form = el('form', { class: 'inline-form wrap' },
+    name, el('button', { class: 'btn', type: 'submit' }, t('stations.add')));
+  form.addEventListener('submit', async e => {
+    e.preventDefault();
+    try {
+      await api.post(`/api/events/${event.id}/stations`, { name: name.value });
+      reload();
+    } catch (err) { notify(err); }
+  });
+
+  const rows = stations.map(station => el('div', { class: 'row station-row' },
+    el('div', { class: 'grow' },
+      editableName({
+        attrs: { class: 'title' }, name: station.name,
+        onSave: async next => { await api.patch(`/api/stations/${station.id}`, { name: next }); reload(); },
+      })),
+    el('button', {
+      class: 'btn danger sm', type: 'button', title: t('stations.delete'), 'aria-label': `${t('stations.delete')}: ${station.name}`,
+      onclick: async () => {
+        if (!await confirmDialog(t('stations.confirmDelete', { name: station.name }))) return;
+        try { await api.del(`/api/stations/${station.id}`); reload(); } catch (err) { notify(err); }
+      },
+    }, t('common.delete'))));
+
+  return el('div', {},
+    el('div', { class: 'section-head' }, el('h2', {}, t('stations.head'))),
+    form,
+    el('p', { class: 'muted small mt-1' }, t('stations.hint')),
+    rows.length > 0
+      ? el('div', { class: 'list' }, rows)
+      : el('div', { class: 'empty' }, t('stations.none')));
 }

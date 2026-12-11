@@ -264,6 +264,9 @@ button.row:hover { background: var(--color-background-card); }
 .editable-form { flex: 1; }
 .editable .btn-icon { opacity: 0.55; }
 .editable:hover .btn-icon, .editable .btn-icon:focus-visible { opacity: 1; }
+/* while a station is renamed its form needs the whole row */
+.station-row:has(.editable-form) > .btn.danger { display: none; }
+.station-row .editable-form, .station-row .editable-form input { min-width: 0; }
 
 /* scan log */
 .log-row { display: grid; grid-template-columns: 11.5em 8em 1fr minmax(6em, auto); gap: var(--spacing-3); align-items: center; padding: var(--spacing-2) var(--spacing-4); background: var(--color-background-surface); border-bottom: 1px solid var(--color-border); font-size: var(--font-size-base); }
@@ -493,6 +496,14 @@ label.field > span { display: block; margin-bottom: var(--spacing-1-5); }
 .manual-hint { font-size: var(--font-size-base); margin: var(--spacing-2) 0 var(--spacing-3); }
 .manual-actions { display: flex; gap: var(--spacing-2); justify-content: flex-end; }
 .torch-btn.on { background: var(--scan-torch); color: #000; border-color: var(--scan-torch); }
+.station-picker {
+  position: absolute; top: var(--spacing-3); left: var(--spacing-3); right: var(--spacing-3); z-index: 3;
+  display: flex; justify-content: center;
+}
+.station-picker select {
+  width: auto; max-width: 100%; min-height: 44px;
+  background: rgba(0,0,0,0.65); color: #fff; border-color: rgba(255,255,255,0.4);
+}
 
 /* ---------------------------------------------------------------- settings */
 

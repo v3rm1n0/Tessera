@@ -5,6 +5,7 @@ import { icon } from '../icons.js';
 import { describeResult, undoActive, UNDO_WINDOW_MS } from '../scan-result.js';
 import { torchSupported, setTorch, createWakeLock, watchCamera } from '../camera.js';
 import { loadVendor } from '../vendor.js';
+import { readStation, rememberedStation, rememberStation } from '../stations.js';
 
 const RESULT_SHOW_MS = 2200;   // how long a result overlay stays before rescanning
 const SAME_CODE_COOLDOWN_MS = 6000; // ignore re-reads of the same code in this window
@@ -38,12 +39,15 @@ export async function renderScanner(content) {
       cameraErrorTitle,
       cameraErrorHelp,
       el('button', { type: 'button', class: 'btn', onclick: () => startCamera() }, t('scan.retry'))));
+  const stationSelect = el('select', { 'aria-label': t('scan.station') });
+  const stationPicker = el('div', { class: 'station-picker', hidden: '' }, stationSelect);
   const view = el('div', { class: 'scanner-view' },
     video,
     el('div', { class: 'scan-frame' }, el('div', { class: 'reticle' })),
     el('div', { class: 'scan-hint' }, t('scan.hint')),
     torchButton,
     manualButton,
+    stationPicker,
     manualPanel,
     undoBar,
     overlay,
@@ -64,6 +68,34 @@ export async function renderScanner(content) {
   let lastSeen = new Map();        // code -> timestamp, client-side debounce
   let rafId = 0;
   let lastDecode = 0;
+  let stationId = null;            // sent with every scan; null means no station
+
+  /** Offers the event's stations, preselecting the one remembered on this device; hidden when there are none. */
+  async function loadStations() {
+    const event = currentEvent();
+    if (!event) return;
+    let stations;
+    try {
+      stations = await api.get(`/api/events/${event.id}/stations`);
+    } catch {
+      // unchecked until the list loads; the server refuses it with STATION_INVALID if it is gone
+      stationId = rememberedStation(localStorage, event.id);
+      return;
+    }
+    if (!running) return;
+    stationId = readStation(localStorage, event.id, stations);
+    stationSelect.replaceChildren(
+      el('option', { value: '' }, t('stations.noStation')),
+      ...stations.map(station => el('option', { value: station.id }, station.name)));
+    stationSelect.value = stationId == null ? '' : String(stationId);
+    stationPicker.hidden = stations.length === 0;
+  }
+
+  stationSelect.addEventListener('change', () => {
+    stationId = stationSelect.value ? Number(stationSelect.value) : null;
+    const event = currentEvent();
+    if (event) rememberStation(localStorage, event.id, stationId);
+  });
 
   function releaseCamera() {
     stopWatching();
@@ -237,7 +269,7 @@ export async function renderScanner(content) {
 
     let result;
     try {
-      result = await api.post('/api/scan', { code });
+      result = await api.post('/api/scan', { code, station_id: stationId });
     } catch (err) {
       if (err.code === 'NETWORK') {
         // the scan may not have reached the server: the same code must be scannable again at once
@@ -248,6 +280,7 @@ export async function renderScanner(content) {
       }
     }
     if (!running) return;
+    if (result.code === 'STATION_INVALID') loadStations();
     rememberScan(showResult(result), code, sentAt);
     if (navigator.vibrate) {
       navigator.vibrate(result.status === 'OK' ? 80 : [80, 60, 80]);
@@ -283,6 +316,7 @@ export async function renderScanner(content) {
   window.addEventListener('offline', syncBanner);
 
   rafId = requestAnimationFrame(loop);
+  loadStations();
   await startCamera();
 
   return () => {

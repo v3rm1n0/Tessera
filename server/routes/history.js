@@ -14,7 +14,8 @@ export const MAX_HISTORY_DAYS = 62;
 /**
  * Event days run from one reset time to the next (in the event's time zone), newest first. Each
  * day carries its totals, the activity per section and the number of OK scans per hour (counted
- * from the start of the day, so days around daylight-saving changes have 23 or 25 slots).
+ * from the start of the day, so days around daylight-saving changes have 23 or 25 slots), and the
+ * OK scans per station (by name, scans without a station last as id and name null).
  * Voided scans never count.
  */
 historyRouter.get('/events/:eventId/history', eventRoles, requireEventAccess, (req, res) => {
@@ -51,6 +52,15 @@ historyRouter.get('/events/:eventId/history', eventRoles, requireEventAccess, (r
     GROUP BY hour
   `);
 
+  const perStation = db.prepare(`
+    SELECT st.id, st.name, COUNT(*) AS ok
+    FROM scans sc JOIN sections s ON s.id = sc.section_id
+    LEFT JOIN stations st ON st.id = sc.station_id
+    WHERE s.event_id = ? AND sc.result = 'OK' AND sc.voided_at IS NULL
+      AND sc.scanned_at >= ? AND sc.scanned_at < ?
+    GROUP BY st.id ORDER BY st.id IS NULL, st.name, st.id
+  `);
+
   const days = windows.map(([start, end]) => {
     const sections = perSection.all(id, start, end).map(r => ({
       id: r.id, name: r.name, color: r.color, ok: Number(r.ok), doubles: Number(r.doubles),
@@ -64,6 +74,7 @@ historyRouter.get('/events/:eventId/history', eventRoles, requireEventAccess, (r
       ok: sections.reduce((sum, s) => sum + s.ok, 0),
       doubles: sections.reduce((sum, s) => sum + s.doubles, 0),
       sections, hourly,
+      stations: perStation.all(id, start, end).map(r => ({ id: r.id, name: r.name, ok: Number(r.ok) })),
     };
   });
   res.json({ event, days: days.reverse() });

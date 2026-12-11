@@ -50,7 +50,8 @@ test('the scan log lists every scan, newest first, with who and what', async () 
 
   const newest = res.data.items[0];
   assert.deepEqual(Object.keys(newest).sort(), [
-    'at', 'holder', 'id', 'result', 'scan_number', 'scanner', 'section', 'subsection', 'uuid', 'voided_at',
+    'at', 'holder', 'id', 'result', 'scan_number', 'scanner', 'section', 'station', 'station_id', 'subsection', 'uuid',
+    'voided_at',
   ]);
   assert.equal(newest.uuid, codes[5]);
   assert.equal(newest.holder, 'Paula Parking');
@@ -176,7 +177,7 @@ test('the attendance export is an excel sheet with one row per scan, oldest firs
   assert.ok(res.headers.get('content-type').includes('spreadsheetml'));
   assert.equal(res.headers.get('content-disposition'), `attachment; filename="scans-event-${ev.id}.xlsx"`);
   assert.deepEqual(sheet.getRow(1).values.slice(1), [
-    'Time', 'Section', 'Subsection', 'UUID', 'Name', 'Result', 'Scan no.', 'Scanner', 'Voided',
+    'Time', 'Section', 'Subsection', 'UUID', 'Name', 'Result', 'Scan no.', 'Scanner', 'Voided', 'Station',
   ]);
   assert.equal(sheet.rowCount, 1 + 7);
 
@@ -208,7 +209,7 @@ test('the attendance export can be restricted to a day and localized', async () 
 
   const german = await workbook('?lang=de');
   assert.deepEqual(german.sheet.getRow(1).values.slice(1), [
-    'Zeit', 'Abteilung', 'Unterabteilung', 'UUID', 'Name', 'Ergebnis', 'Scan-Nr.', 'Scanner', 'Rückgängig',
+    'Zeit', 'Abteilung', 'Unterabteilung', 'UUID', 'Name', 'Ergebnis', 'Scan-Nr.', 'Scanner', 'Rückgängig', 'Station',
   ]);
   assert.equal(german.sheet.getRow(7).getCell(6).value, 'Doppelt');
 

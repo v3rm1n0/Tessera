@@ -360,6 +360,20 @@ export const dict = {
     'window.inheritedTitle': 'Von der Abteilung übernommen',
 
     // --- stations ---
+    'stations.head': 'Stationen',
+    'stations.namePh': 'Name der Station',
+    'stations.add': 'Station anlegen',
+    'stations.none': 'Noch keine Stationen.',
+    'stations.hint': 'Scanner wählen ihre Station selbst im Scanner aus. Eine Station mit Scans kann nur umbenannt werden.',
+    'stations.delete': 'Station löschen',
+    'stations.confirmDelete': 'Station „{name}" löschen?',
+    'audit.station.create': 'Station angelegt',
+    'audit.station.rename': 'Station umbenannt',
+    'audit.station.delete': 'Station gelöscht',
+    'stations.noStation': 'Keine Station',
+    'scan.station': 'Station dieses Geräts',
+    'log.allStations': 'Alle Stationen',
+    'history.byStation': 'Nach Station:',
 
     // --- offline queue ---
 
@@ -729,6 +743,20 @@ export const dict = {
     'window.inheritedTitle': 'Taken from the section',
 
     // --- stations ---
+    'stations.head': 'Stations',
+    'stations.namePh': 'Station name',
+    'stations.add': 'Add station',
+    'stations.none': 'No stations yet.',
+    'stations.hint': 'Scanners pick their own station in the scanner. A station with scans can only be renamed.',
+    'stations.delete': 'Delete station',
+    'stations.confirmDelete': 'Delete station "{name}"?',
+    'audit.station.create': 'Station created',
+    'audit.station.rename': 'Station renamed',
+    'audit.station.delete': 'Station deleted',
+    'stations.noStation': 'No station',
+    'scan.station': 'Station of this device',
+    'log.allStations': 'All stations',
+    'history.byStation': 'By station:',
 
     // --- offline queue ---
 
