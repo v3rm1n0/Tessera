@@ -337,6 +337,14 @@ export const dict = {
     'scan.queuedPending': '{pending} Scans warten auf Übertragung',
 
     // --- capacity ---
+    'dash.capacityAdmitted': '{admitted} / {capacity} eingelassen',
+    'dash.capacityHigh': 'Fast voll',
+    'dash.capacityFull': 'Voll',
+    'admin.capacityLabel': 'Kapazität',
+    'admin.capacityPh': 'Kapazität',
+    'admin.capacityNone': 'Keine Grenze',
+    'admin.capacityHint': 'Höchstzahl Eingelassener pro Tag. Leer lassen für keine Grenze.',
+    'admin.capacitySave': 'Kapazität speichern',
 
     // --- validity windows ---
 
@@ -687,6 +695,14 @@ export const dict = {
     'scan.queuedPending': '{pending} scans waiting to upload',
 
     // --- capacity ---
+    'dash.capacityAdmitted': '{admitted} / {capacity} admitted',
+    'dash.capacityHigh': 'Almost full',
+    'dash.capacityFull': 'Full',
+    'admin.capacityLabel': 'Capacity',
+    'admin.capacityPh': 'Capacity',
+    'admin.capacityNone': 'No limit',
+    'admin.capacityHint': 'Most people admitted per day. Leave empty for no limit.',
+    'admin.capacitySave': 'Save capacity',
 
     // --- validity windows ---
 

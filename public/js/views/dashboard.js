@@ -2,6 +2,7 @@ import { api } from '../api.js';
 import { el, state, currentEvent } from '../app.js';
 import { t, dateLocale } from '../i18n.js';
 import { loading } from '../ui.js';
+import { capacityState, capacityPercent } from '../capacity.js';
 
 export async function renderDashboard(content) {
   const event = currentEvent();
@@ -49,6 +50,7 @@ export async function renderDashboard(content) {
                 el('div', { class: 'grow' },
                   el('div', { class: 'title' }, s.name),
                   el('div', { class: 'sub' }, t('dash.codes', { n: s.ticket_count })),
+                  capacityMeter(s),
                   subsectionChips(s)),
                 s.doubles_today > 0
                   ? el('span', { class: 'badge warn', title: t('dash.doubleTitle') }, String(s.doubles_today))
@@ -76,6 +78,21 @@ function clock(timeZone) {
   } catch {
     return new Date().toLocaleTimeString(dateLocale());
   }
+}
+
+/** "admitted / capacity" with a bar; high and full also carry a label, so the state never rests on colour alone. */
+function capacityMeter(s) {
+  const level = capacityState(s.scans_today, s.capacity);
+  if (level === 'none') return null;
+  const text = t('dash.capacityAdmitted', { admitted: s.scans_today, capacity: s.capacity });
+  return el('div', { class: `capacity capacity-${level}` },
+    el('div', { class: 'capacity-line' },
+      el('span', {}, text),
+      level === 'ok' ? null
+        : el('span', { class: `badge tag ${level === 'full' ? 'danger' : 'warn'}` },
+          t(level === 'full' ? 'dash.capacityFull' : 'dash.capacityHigh'))),
+    el('div', { class: 'capacity-track', 'aria-hidden': 'true' },
+      el('div', { class: 'capacity-fill', style: `width:${capacityPercent(s.scans_today, s.capacity)}%` })));
 }
 
 /** Per-subsection progress ("name scans/codes") under a section row; nothing for sections without subsections. */
