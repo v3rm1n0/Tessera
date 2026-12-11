@@ -71,6 +71,7 @@ export function openStream(eventId, { onChange, onDown, onUp } = {}) {
     controller = new AbortController();
     const token = activeToken();
     let retry = true;
+    watchSilence();
     try {
       const res = await fetch(`/api/events/${eventId}/stream`, {
         headers: { Accept: 'text/event-stream', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
@@ -84,7 +85,6 @@ export function openStream(eventId, { onChange, onDown, onUp } = {}) {
       } else {
         failures = 0;
         setUp();
-        watchSilence();
         const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
         let buffer = '';
         for (;;) {
