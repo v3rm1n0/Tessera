@@ -2,6 +2,7 @@
 # Updates a Debian install to a GitHub release (default: the latest), with a schema migration
 # through deploy/migrate.sh and a rollback when the migration or the health check fails.
 set -euo pipefail
+shopt -s inherit_errexit
 
 usage() {
   cat <<'EOF'
@@ -29,12 +30,31 @@ usage_error() { printf 'error: %s\n\n' "$*" >&2; usage >&2; exit 2; }
 TAG_PATTERN='^v[0-9]+\.[0-9]+\.[0-9]+$'
 UNITS=(tessera.service tessera-backup.service tessera-backup.timer)
 
-# Prints a variable from the env file the service reads, or nothing.
+# Prints the last value of $2 in the systemd EnvironmentFile $1. The file is parsed, never
+# sourced: systemd values are not shell syntax (a "$" or a space in a password is fine there).
+# Keep this function identical in deploy/migrate.sh and deploy/update.sh (a test compares them).
+env_file_value() {
+  local file="$1" key="$2" line name value found=""
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    line="${line#"${line%%[![:space:]]*}"}"
+    if [[ -z "$line" || "$line" == '#'* || "$line" == ';'* || "$line" != *=* ]]; then continue; fi
+    name="${line%%=*}"
+    name="${name%"${name##*[![:space:]]}"}"
+    if [[ "$name" != "$key" ]]; then continue; fi
+    value="${line#*=}"
+    value="${value#"${value%%[![:space:]]*}"}"
+    value="${value%"${value##*[![:space:]]}"}"
+    if [[ ${#value} -ge 2 && ( ( "$value" == '"'*'"' ) || ( "$value" == "'"*"'" ) ) ]]; then
+      value="${value:1:${#value}-2}"
+    fi
+    found="$value"
+  done <"$file"
+  printf '%s' "$found"
+}
+
+# Prints a variable from the env file the service reads, or nothing (main checks it is readable).
 env_value() {
-  if [[ -r "$ENV_FILE" ]]; then
-    # shellcheck source=/dev/null
-    (set -a; . "$ENV_FILE"; printf '%s' "${!1:-}")
-  fi
+  if [[ -e "$ENV_FILE" ]]; then env_file_value "$ENV_FILE" "$1"; fi
 }
 
 data_dir() {
@@ -257,6 +277,7 @@ main() {
 
   [[ "$(id -u)" -eq 0 ]] || die "update.sh changes $INSTALL_DIR and the service: run it as root (sudo)"
 
+  if [[ -e "$ENV_FILE" && ! -r "$ENV_FILE" ]]; then die "cannot read $ENV_FILE"; fi
   [[ ! -e "$INSTALL_DIR.swap" ]] || die "$INSTALL_DIR.swap is left over from an interrupted run; inspect and remove it"
   [[ "$TESSERA_REPO" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || die "TESSERA_REPO must look like owner/name"
   trap 'if [[ -n "$staging" ]]; then rm -rf "$staging"; fi' EXIT

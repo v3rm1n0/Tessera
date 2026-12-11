@@ -321,3 +321,60 @@ test('release.sh --dry-run installs and tests but changes nothing', () => {
   assert.equal(git(origin, 'rev-parse', 'main'), head);
   assert.equal(git(origin, 'tag', '--list'), '');
 });
+
+/** The env-file parser as written in a script, from its name to the closing brace. */
+const envParser = file => fs.readFileSync(path.join(ROOT, file), 'utf8').match(/^env_file_value\(\) \{\n[\s\S]*?\n\}\n/m)?.[0];
+
+test('migrate.sh reads a systemd env file without running it', () => {
+  const dir = fresh();
+  const { dataDir, backupDir, env } = migrateEnv(dir);
+  dbAt010(dataDir);
+  const envFile = path.join(dir, 'env');
+  fs.writeFileSync(envFile, [
+    '# Tessera settings',
+    '; also a comment',
+    '',
+    'OWNER_PASSWORD=ab$cd',
+    'OTHER=two words',
+    `DATA_DIR=${path.join(dir, 'not-this-one')}`,
+    `  DATA_DIR = "${dataDir}"  `,
+    `BACKUP_DIR='${backupDir}'`,
+  ].join('\n'));
+
+  const { code, out } = run(MIGRATE, ['--check'], {
+    env: { ...env, TESSERA_ENV_FILE: envFile, DATA_DIR: path.join(dir, 'caller'), BACKUP_DIR: path.join(dir, 'caller') },
+  });
+  assert.equal(code, 0, out);
+  assert.equal(path.dirname(out.match(/^backup: (.+)$/m)?.[1] ?? ''), backupDir, out);
+  assert.match(out, new RegExp(`backing up ${dataDir}/tessera\\.db`));
+});
+
+test('migrate.sh fails loudly on an env file it cannot read', { skip: process.getuid?.() === 0 && 'running as root' }, () => {
+  const dir = fresh();
+  const { dataDir, env } = migrateEnv(dir);
+  dbAt010(dataDir);
+  const envFile = path.join(dir, 'env');
+  fs.writeFileSync(envFile, `DATA_DIR=${dataDir}\n`, { mode: 0o000 });
+  const { code, out } = run(MIGRATE, ['--check'], { env: { ...env, TESSERA_ENV_FILE: envFile } });
+  assert.equal(code, 1, out);
+  assert.match(out, /cannot read/);
+});
+
+test('migrate.sh and update.sh parse the env file with the same function', () => {
+  const parser = envParser('deploy/migrate.sh');
+  assert.ok(parser, 'migrate.sh has env_file_value');
+  assert.equal(envParser('deploy/update.sh'), parser);
+
+  const envFile = path.join(fresh(), 'env');
+  fs.writeFileSync(envFile, '#DATA_DIR=/commented\nDATA_DIR=/first\nPORT = "3100"\nHOST=\'10.0.0.5\'\nPASSWORD=$(touch x) `id`\nDATA_DIR=/last dir');
+  const value = key => {
+    const result = spawnSync('bash', ['-c', `set -euo pipefail\n${parser}\nenv_file_value "$1" "$2"`, 'bash', envFile, key], { encoding: 'utf8' });
+    assert.equal(result.status, 0, result.stderr);
+    return result.stdout;
+  };
+  assert.equal(value('DATA_DIR'), '/last dir');
+  assert.equal(value('PORT'), '3100');
+  assert.equal(value('HOST'), '10.0.0.5');
+  assert.equal(value('PASSWORD'), '$(touch x) `id`');
+  assert.equal(value('BACKUP_DIR'), '');
+});

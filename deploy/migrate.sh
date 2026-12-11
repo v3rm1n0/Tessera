@@ -6,6 +6,7 @@
 #
 # --check stops after the rehearsal. The backup path is printed as "backup: <path>" on its own line.
 set -euo pipefail
+shopt -s inherit_errexit
 
 usage() {
   cat <<'EOF'
@@ -33,12 +34,36 @@ for arg in "$@"; do
   esac
 done
 
+# Prints the last value of $2 in the systemd EnvironmentFile $1. The file is parsed, never
+# sourced: systemd values are not shell syntax (a "$" or a space in a password is fine there).
+# Keep this function identical in deploy/migrate.sh and deploy/update.sh (a test compares them).
+env_file_value() {
+  local file="$1" key="$2" line name value found=""
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    line="${line#"${line%%[![:space:]]*}"}"
+    if [[ -z "$line" || "$line" == '#'* || "$line" == ';'* || "$line" != *=* ]]; then continue; fi
+    name="${line%%=*}"
+    name="${name%"${name##*[![:space:]]}"}"
+    if [[ "$name" != "$key" ]]; then continue; fi
+    value="${line#*=}"
+    value="${value#"${value%%[![:space:]]*}"}"
+    value="${value%"${value##*[![:space:]]}"}"
+    if [[ ${#value} -ge 2 && ( ( "$value" == '"'*'"' ) || ( "$value" == "'"*"'" ) ) ]]; then
+      value="${value:1:${#value}-2}"
+    fi
+    found="$value"
+  done <"$file"
+  printf '%s' "$found"
+}
+
+# Values from the env file win over the caller's environment, as EnvironmentFile= does in the unit.
 env_file="${TESSERA_ENV_FILE:-/etc/tessera/env}"
-if [[ -r "$env_file" ]]; then
-  set -a
-  # shellcheck source=/dev/null
-  . "$env_file"
-  set +a
+if [[ -e "$env_file" ]]; then
+  [[ -r "$env_file" ]] || die "cannot read $env_file"
+  file_value="$(env_file_value "$env_file" DATA_DIR)"
+  DATA_DIR="${file_value:-${DATA_DIR:-}}"
+  file_value="$(env_file_value "$env_file" BACKUP_DIR)"
+  BACKUP_DIR="${file_value:-${BACKUP_DIR:-}}"
 fi
 
 APP_DIR="${APP_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
