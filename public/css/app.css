@@ -178,9 +178,8 @@ a { color: var(--color-accent); text-decoration: none; }
     position: fixed; left: 0; top: 0; z-index: 40;
     transform: translateX(-100%);
     transition: transform 0.2s ease;
-    box-shadow: var(--shadow-high);
   }
-  .sidebar.open { transform: translateX(0); }
+  .sidebar.open { transform: translateX(0); box-shadow: var(--shadow-high); }
   .burger {
     display: grid; place-items: center;
     background: none; border: none; color: var(--color-text-primary);
@@ -303,6 +302,7 @@ button.row:hover { background: var(--color-background-card); }
   background: var(--color-background-surface); border: 1px solid var(--color-border);
   border-radius: var(--radius-element); padding: var(--spacing-2) var(--spacing-3);
 }
+.subcard .grow { flex: 1 1 140px; }
 .subcard.direct { background: transparent; border-style: dashed; }
 input.color-input {
   width: 34px; height: 34px; padding: var(--spacing-0-5); border-radius: var(--radius-element);
@@ -560,3 +560,5 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline-offs
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
 }
+.chip-dot { display: inline-block; margin-right: var(--spacing-1); }
+.section-head.compact { margin: var(--spacing-3) 0 var(--spacing-1-5); }
