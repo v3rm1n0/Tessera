@@ -12,11 +12,14 @@ Reference: [../README.md](../README.md) for migrations (`node server/migrate.js`
 |---|---|
 | `tessera.service` | the app unit; first install is the rsync steps in its header |
 | `tessera-backup.service`, `.timer` | nightly backup; the header holds the manual restore steps |
+| `update.sh` | `sudo deploy/update.sh [vX.Y.Z] [--force]`: installs a GitHub release (default: the latest) into `/opt/tessera`, keeps the old copy as `/opt/tessera.prev`, migrates, refreshes the units, checks `/healthz`, rolls back on failure. `--rollback` swaps `.prev` back in and restores the pre-update backup |
 | `migrate.sh` | safe schema migration: backup, rehearsal on a copy, real run, restore on failure. `sudo deploy/migrate.sh [--check]` on its own; `--check` stops after the rehearsal |
 
 ## Process
 
 - The scripts read `DATA_DIR` and `BACKUP_DIR` from `/etc/tessera/env` (override the file with `TESSERA_ENV_FILE`), so they match the running service, and follow `/var/lib/tessera` into `/var/lib/private/tessera`.
+- First install: the rsync steps in `tessera.service`. Every later version: `update.sh`, which needs no git on the server (it uses release tarballs). An install older than `update.sh` gets it once by hand: copy `deploy/update.sh` from the new release and run that copy. Use `migrate.sh` on its own after a manual copy, or with `--check` to see what a release would apply.
+- `update.sh` keeps exactly one previous version and writes the backup path to `/opt/tessera.prev/.pre-update-backup`; a second `--rollback` finds none and refuses. The health URL is `http://127.0.0.1:$PORT/healthz` unless `TESSERA_HEALTH_URL` is set.
 - `migrate.sh` prints `backup: <path>` on its own line. When the real run fails it stops `tessera`, puts that backup back and leaves the service stopped.
 
 ## Check

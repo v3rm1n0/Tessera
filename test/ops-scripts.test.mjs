@@ -9,8 +9,9 @@ import { DatabaseSync } from 'node:sqlite';
 import { MIGRATIONS } from '../server/migrate.js';
 
 const ROOT = new URL('..', import.meta.url).pathname;
-const SCRIPTS = ['deploy/migrate.sh'];
+const SCRIPTS = ['deploy/migrate.sh', 'deploy/update.sh'];
 const MIGRATE = path.join(ROOT, 'deploy/migrate.sh');
+const UPDATE = path.join(ROOT, 'deploy/update.sh');
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'tessera-ops-test-'));
 after(() => fs.rmSync(tmp, { recursive: true, force: true }));
@@ -182,4 +183,44 @@ test('migrate.sh rejects an unknown option', () => {
   const { code, out } = run(MIGRATE, ['--bogus'], { env });
   assert.equal(code, 2);
   assert.match(out, /usage/i);
+});
+
+/** PATH with a `curl` that only records being called, so a test can never reach the network. */
+function offlinePath(dir) {
+  const log = path.join(dir, 'curl.log');
+  const bin = shim(path.join(dir, 'bin'), 'curl', `echo "$*" >> ${JSON.stringify(log)}; exit 22`);
+  return { log, PATH: `${bin}:${process.env.PATH}` };
+}
+
+test('update.sh --help works without root', () => {
+  const dir = fresh();
+  const { log, PATH } = offlinePath(dir);
+  const { code, out } = run(UPDATE, ['--help'], { env: { PATH, INSTALL_DIR: path.join(dir, 'opt') } });
+  assert.equal(code, 0, out);
+  assert.match(out, /usage: deploy\/update\.sh/i);
+  assert.match(out, /--rollback/);
+  assert.ok(!fs.existsSync(log), 'no download');
+});
+
+test('update.sh refuses to run without root', { skip: process.getuid?.() === 0 && 'running as root' }, () => {
+  const dir = fresh();
+  const { log, PATH } = offlinePath(dir);
+  const { code, out } = run(UPDATE, ['v9.9.9'], { env: { PATH, INSTALL_DIR: path.join(dir, 'opt') } });
+  assert.notEqual(code, 0);
+  assert.match(out, /root/);
+  assert.ok(!fs.existsSync(log), 'no download');
+  assert.deepEqual(fs.readdirSync(dir), ['bin']);
+});
+
+test('update.sh refuses a malformed tag before using it', () => {
+  const dir = fresh();
+  const { log, PATH } = offlinePath(dir);
+  for (const tag of ['v1.2', '1.2.3', 'v1.2.3-rc1', 'v1.2.3/../../x', 'v1.2.3;id']) {
+    const { code, out } = run(UPDATE, [tag], { env: { PATH, INSTALL_DIR: path.join(dir, 'opt') } });
+    assert.equal(code, 2, `${tag}: ${out}`);
+    assert.match(out, /vX\.Y\.Z/, tag);
+  }
+  const both = run(UPDATE, ['--rollback', 'v1.2.3'], { env: { PATH } });
+  assert.equal(both.code, 2, both.out);
+  assert.ok(!fs.existsSync(log), 'no download');
 });
