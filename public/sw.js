@@ -32,6 +32,7 @@ const PRECACHE = [
   '/js/live.js',
   '/js/password.js',
   '/js/pdf.js',
+  '/js/queue-logic.js',
   '/js/scan-result.js',
   '/js/session.js',
   '/js/settings.js',
