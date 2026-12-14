@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Cuts a release: bumps package.json, commits, tags vX.Y.Z and pushes both. The tag push starts
-# .github/workflows/release.yml, which runs the tests again and creates the GitHub release.
+# .gitlab-ci.yml, which runs the tests again and creates the GitLab release.
 set -euo pipefail
 
 usage() {
@@ -124,4 +124,4 @@ fi
 
 step "pushing main and $tag"
 git push --atomic origin main "refs/tags/$tag"
-echo "Released $tag. The release workflow creates the GitHub release once its tests pass."
+echo "Released $tag. The release pipeline creates the GitLab release once its tests pass."

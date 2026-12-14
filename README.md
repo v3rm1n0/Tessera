@@ -6,8 +6,8 @@
 
 **Entry monitoring for events: roles, QR-code admission cards and a mobile scanner.**
 
-[![CI](https://github.com/v3rm1n0/Tessera/actions/workflows/ci.yml/badge.svg)](https://github.com/v3rm1n0/Tessera/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/github/v/release/v3rm1n0/Tessera?sort=semver)](https://github.com/v3rm1n0/Tessera/releases)
+[![pipeline](https://gitlab.com/v3rm1n/Tessera/badges/main/pipeline.svg)](https://gitlab.com/v3rm1n/Tessera/-/pipelines)
+[![Release](https://gitlab.com/v3rm1n/Tessera/-/badges/release.svg)](https://gitlab.com/v3rm1n/Tessera/-/releases)
 [![Node.js](https://img.shields.io/badge/node-%E2%89%A5%2024-5fa04e?logo=node.js&logoColor=white)](https://nodejs.org)
 [![License](https://img.shields.io/badge/license-PolyForm%20Noncommercial-blue)](LICENSE)
 
@@ -516,13 +516,13 @@ clean, `main` matches `origin/main`, the new version is greater than the one in
 `bun install --frozen-lockfile` and `bun run test`, writes the version into
 `package.json`, commits `chore: bump version to X.Y.Z`, tags `vX.Y.Z`, shows what it is
 about to push and asks. With `y` it pushes `main` and the tag together; any other answer
-removes the commit and the tag again. The tag starts `.github/workflows/release.yml`,
-which runs the tests again and publishes the GitHub release.
+removes the commit and the tag again. The tag starts `.gitlab-ci.yml`,
+which runs the tests again and publishes the GitLab release.
 
 **Updating a server** (Debian, run with `sudo`):
 
 ```sh
-sudo /opt/tessera/deploy/update.sh               # the latest GitHub release
+sudo /opt/tessera/deploy/update.sh               # the latest GitLab release
 sudo /opt/tessera/deploy/update.sh v1.7.0        # a given release; --force reinstalls the same version
 sudo /opt/tessera/deploy/update.sh --rollback    # back to the previous version and database
 ```
@@ -566,7 +566,7 @@ The first install still follows the rsync steps in the header of
 example:
 
 ```sh
-curl -fsSLo /tmp/update.sh https://raw.githubusercontent.com/v3rm1n0/Tessera/v1.7.0/deploy/update.sh
+curl -fsSLo /tmp/update.sh https://gitlab.com/v3rm1n/Tessera/-/raw/v1.7.0/deploy/update.sh
 sudo bash /tmp/update.sh v1.7.0
 ```
 
@@ -645,8 +645,8 @@ calls authenticate via the bearer token or the session cookie.
 bun run test
 ```
 
-The same command runs in CI (`.github/workflows/ci.yml`) on every push to `main` and on
-pull requests, and a release (a `v*` tag, made with `bun run release`) is only created
+The same command runs in CI (`.gitlab-ci.yml`) on every push to `main` and on
+merge requests, and a release (a `v*` tag, made with `bun run release`) is only created
 after it passed.
 
 ## License
