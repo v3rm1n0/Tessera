@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Updates a Debian install to a GitLab release (default: the latest), with a schema migration
+# Updates a Debian install to a GitHub release (default: the latest), with a schema migration
 # through deploy/migrate.sh and a rollback when the migration or the health check fails.
 set -euo pipefail
 shopt -s inherit_errexit
@@ -9,14 +9,14 @@ usage() {
 Usage: deploy/update.sh [vX.Y.Z] [--force]
        deploy/update.sh --rollback
 
-Run with sudo. Without a tag the latest GitLab release is installed.
+Run with sudo. Without a tag the latest GitHub release is installed.
 
   --force      reinstall even if that version is already installed
   --rollback   put the previous version back and restore the database backup
                taken before the last update (scans since then are lost)
   -h, --help   show this help
 
-Environment: TESSERA_REPO (default v3rm1n/Tessera), INSTALL_DIR (default /opt/tessera),
+Environment: TESSERA_REPO (default v3rm1n0/Tessera), INSTALL_DIR (default /opt/tessera),
 UNIT_DIR (default /etc/systemd/system), TESSERA_ENV_FILE (default /etc/tessera/env),
 TESSERA_HEALTH_URL (default http://127.0.0.1:$PORT/healthz, HOST and PORT from the env file,
 PORT 3000 otherwise).
@@ -139,8 +139,8 @@ start_service() {
 
 latest_tag() {
   local json
-  json="$(curl -fsSL \
-    "https://gitlab.com/api/v4/projects/${TESSERA_REPO//\//%2F}/releases/permalink/latest")" \
+  json="$(curl -fsSL -H 'Accept: application/vnd.github+json' \
+    "https://api.github.com/repos/$TESSERA_REPO/releases/latest")" \
     || die "could not read the latest release of $TESSERA_REPO"
   node -e '
     let text = "";
@@ -178,7 +178,7 @@ update() {
   staging="$NEW"
   mkdir -p "$NEW"
   tarball="$NEW/.release.tar.gz"
-  curl -fsSL -o "$tarball" "https://gitlab.com/$TESSERA_REPO/-/archive/$tag/${TESSERA_REPO##*/}-$tag.tar.gz"
+  curl -fsSL -o "$tarball" "https://github.com/$TESSERA_REPO/archive/refs/tags/$tag.tar.gz"
   tar -xzf "$tarball" -C "$NEW" --strip-components=1 --no-same-owner
   rm -f "$tarball"
   [[ "$(version_of "$NEW")" == "$target" ]] || die "the $tag tarball does not hold version $target"
@@ -284,7 +284,7 @@ main() {
   if $do_rollback; then rollback; else update "$tag" "$force"; fi
 }
 
-TESSERA_REPO="${TESSERA_REPO:-v3rm1n/Tessera}"
+TESSERA_REPO="${TESSERA_REPO:-v3rm1n0/Tessera}"
 INSTALL_DIR="${INSTALL_DIR:-/opt/tessera}"
 INSTALL_DIR="${INSTALL_DIR%/}"
 PREV="$INSTALL_DIR.prev"
