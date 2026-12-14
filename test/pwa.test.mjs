@@ -70,7 +70,7 @@ test('the service worker is always revalidated, so a new version is noticed', as
 test('the page links the manifest and the icons', async () => {
   const html = await (await get('/')).text();
   assert.match(html, /<link rel="manifest" href="\/manifest\.webmanifest">/);
-  assert.match(html, /<link rel="icon" type="image\/svg\+xml" href="\/icons\/icon\.svg">/);
+  assert.match(html, /<link rel="icon" type="image\/svg\+xml" href="\/icons\/icon-small\.svg">/);
   assert.match(html, /<link rel="apple-touch-icon" href="\/icons\/icon-maskable-512\.png">/);
 });
 

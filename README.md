@@ -74,7 +74,7 @@ while the app starts (or is reloaded) it shows a retry screen, stays signed in a
 tries again every 5 seconds.
 
 Add new files under `public/` to the list in `public/sw.js` (a test fails until you
-do). The PNG icons are rendered from `public/icons/*.svg`:
+do). The PNG icons are rendered from `public/icons/*.svg` (`icon-small.svg` is the simplified favicon variant and has no PNG):
 
 ```sh
 nix shell nixpkgs#librsvg -c rsvg-convert -w 192 -h 192 public/icons/icon.svg -o public/icons/icon-192.png

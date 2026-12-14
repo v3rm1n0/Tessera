@@ -1,7 +1,16 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
   <rect width="512" height="512" fill="#1b1b1b"/>
-  <polygon points="256,86 403,171 403,341 256,426 109,341 109,171" fill="#2dd4a7"/>
-  <rect x="196" y="196" width="120" height="120" rx="14" fill="#1b1b1b"/>
-  <rect x="218" y="218" width="76" height="76" rx="8" fill="#2dd4a7"/>
-  <rect x="238" y="238" width="36" height="36" rx="4" fill="#1b1b1b"/>
+  <g transform="rotate(-6 256 256)">
+    <path fill="#2dd4a7" fill-rule="evenodd" d="M142 136h228a36 36 0 0 1 36 36v168a36 36 0 0 1-36 36H142a36 36 0 0 1-36-36V172a36 36 0 0 1 36-36Z M346 176a16 16 0 1 0 0 .1Z"/>
+    <rect x="146" y="176" width="92" height="92" rx="10" fill="#1b1b1b"/>
+    <rect x="164" y="194" width="56" height="56" rx="6" fill="#2dd4a7"/>
+    <rect x="180" y="210" width="24" height="24" rx="3" fill="#1b1b1b"/>
+    <g fill="#1b1b1b">
+      <rect x="262" y="214" width="30" height="30" rx="4"/>
+      <rect x="310" y="262" width="30" height="30" rx="4"/>
+      <rect x="262" y="310" width="30" height="30" rx="4"/>
+      <rect x="146" y="294" width="30" height="46" rx="4"/>
+      <rect x="342" y="310" width="30" height="30" rx="4"/>
+    </g>
+  </g>
 </svg>

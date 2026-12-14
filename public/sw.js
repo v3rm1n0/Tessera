@@ -16,6 +16,7 @@ const PRECACHE = [
   '/icons/icon-512.png',
   '/icons/icon-maskable-512.png',
   '/icons/icon-maskable.svg',
+  '/icons/icon-small.svg',
   '/icons/icon.svg',
   '/index.html',
   '/js/api.js',
