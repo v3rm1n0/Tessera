@@ -1,6 +1,6 @@
 // Inline SVG icons (24x24, currentColor) so they inherit theme + active-state colors.
 const SVG = {
-  logo: '<path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 2.5 20.5 7.25v9.5L12 21.5l-8.5-4.75v-9.5z"/>',
+  logo: '<path fill="currentColor" fill-rule="evenodd" transform="rotate(-6 12 12)" d="M4 5h16a2.5 2.5 0 0 1 2.5 2.5v9a2.5 2.5 0 0 1-2.5 2.5H4a2.5 2.5 0 0 1-2.5-2.5v-9A2.5 2.5 0 0 1 4 5ZM17.4 8.4a1.2 1.2 0 1 0 2.4 0a1.2 1.2 0 1 0-2.4 0ZM4.5 7.5h6v6h-6ZM6.4 9.4h2.2v2.2H6.4ZM12.5 11.5h3v3h-3ZM17.5 14h2.2v2.2h-2.2Z"/>',
   menu: '<path fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"/>',
   close: '<path fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="2" d="M6 6l12 12M18 6 6 18"/>',
   plus: '<path fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="2" d="M12 5v14M5 12h14"/>',
