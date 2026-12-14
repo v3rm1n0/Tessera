@@ -1,11 +1,70 @@
+<div align="center">
+
+<img src="public/icons/icon.svg" alt="Tessera admission token" width="112" height="112">
+
 # Tessera
 
-Entry monitoring with roles, QR-code generation and a mobile scanner. Named after the *tessera*, a small token (clay, bone or metal) used in
-ancient Rome as proof of identity or admission: to a grain ration, the
-theatre, gladiatorial games, or as a badge of hospitality. Same idea here,
-just digital: a token that gets someone through the door.
+**Entry monitoring for events: roles, QR-code admission cards and a mobile scanner.**
 
-## Start (NixOS, dev only)
+[![CI](https://github.com/v3rm1n0/Tessera/actions/workflows/ci.yml/badge.svg)](https://github.com/v3rm1n0/Tessera/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/v3rm1n0/Tessera?sort=semver)](https://github.com/v3rm1n0/Tessera/releases)
+[![Node.js](https://img.shields.io/badge/node-%E2%89%A5%2024-5fa04e?logo=node.js&logoColor=white)](https://nodejs.org)
+[![License](https://img.shields.io/badge/license-PolyForm%20Noncommercial-blue)](LICENSE)
+
+</div>
+
+Tessera is named after the *tessera*, a small token (clay, bone or metal) that
+served in ancient Rome as proof of identity or admission: to a grain ration, the
+theatre, the games, or as a badge of hospitality. The idea is the same here, in
+digital form: a token that gets someone through the door.
+
+## Highlights
+
+- **Three roles, clear boundaries.** The Owner administers events and accounts, Event Admins
+  run an event, Scanners admit people at the door.
+- **Admission cards in the browser.** Design one card per event, then export a PNG ZIP or
+  print-ready A4 PDF sheets for every code, with no server-side imaging.
+- **Door-ready scanner.** Camera scanning with torch, wake lock and manual entry, plus an
+  [offline queue](#offline-scan-queue) that uploads scans once the phone is back online.
+- **Live dashboard.** Counters per section and subsection, capacity bars and per-day
+  history, updated within about a second of a scan.
+- **Capacity, validity windows and stations** enforced on the server, with voiding,
+  revoking and an activity log.
+- **Installable and bilingual.** A PWA with dark and light themes, German and English.
+- **Small footprint.** Express and `node:sqlite`, a no-build vanilla-JS frontend and no
+  native modules. It runs as one Node.js service under systemd.
+
+## Stack and layout
+
+| Area | What it is |
+|---|---|
+| Backend | Node.js 24+, Express, SQLite through the built-in `node:sqlite` |
+| Frontend | Static single-page app in `public/`, served as-is, no bundler |
+| Tooling | Bun installs packages and runs scripts; Nix (`flake.nix`) is for local development only |
+| Target | Debian with a systemd unit; updates and rollbacks through `deploy/update.sh` |
+
+```text
+tessera/
+├── server/    Express API, auth, SQLite access and migrations
+├── public/    SPA: views, i18n, theme, service worker, vendored libraries
+├── test/      node:test suites (API, migrations, rendering, i18n, theme)
+├── deploy/    systemd units, update, migrate and backup scripts
+├── scripts/   release and vendor tooling
+└── data/      runtime database (git-ignored)
+```
+
+Each folder has a `CONTEXT.md` that describes its files and how to check changes, starting
+from [AGENTS.md](AGENTS.md).
+
+## Contents
+
+- [Getting started](#getting-started) · [Configuration](#configuration)
+- [How it works](#how-it-works) · [Roles and features](#roles-and-features) · [Door operations](#door-operations)
+- [Theme & language](#theme--language)
+- [Operations](#operations): [performance](#performance), [health check](#health-check), [backups](#backups), [releases and updates](#releases-and-updates), [owner password recovery](#owner-password-recovery)
+- [API](#api-overview) · [Tests](#tests) · [License](#license)
+
+## Getting started
 
 ```sh
 nix develop          # or: nix shell nixpkgs#nodejs_24 nixpkgs#bun
@@ -103,7 +162,55 @@ username, with higher backstops of 40 per username (any address) and 200 per
 address (any username), so one mistyped password or one busy venue network
 cannot lock everybody out.
 
-## Roles
+## How it works
+
+1. Sign in as Owner → **Administration**: create an event (or copy one), create
+   accounts, assign them.
+2. As Event Admin: create sections (with color, and optionally a capacity and a
+   validity window) and optionally subsections, add scanner stations if wanted,
+   generate UUIDs per level (or import named codes from a sheet), design the
+   admission card once and export the
+   cards (all, or one section) as a PNG ZIP or print-ready PDF sheets, export
+   UUIDs as Excel, set the reset time (default 00:00) and time zone.
+3. Scanners open **Scan** on their phone: the camera scans (a torch button where
+   the phone has one, the screen stays awake, and the camera restarts by itself
+   when it was lost), feedback is:
+   - **OK** (green) with the section's running scan number and the holder's name,
+     if the code has one
+   - **Duplicate** (orange) with the code, and who scanned it first and when
+   - **Revoked** (purple) for a blocked code; nothing is recorded
+   - **Full** when the section reached its capacity; nothing is recorded (see
+     *Capacity limits*)
+   - **Not yet valid** / **Expired** outside the validity window, with the time
+     that applies; nothing is recorded (see *Validity windows*)
+   - **Error** (red) for an unknown/invalid code
+   - **Queued, not verified** when the request did not get through; the scan is
+     kept on the phone and uploaded later (see *Offline scan queue*; a banner also
+     shows while the device is offline)
+   - **No connection** (grey) only on a device that cannot queue scans; nothing is
+     recorded, scan again
+
+   A bar above the buttons offers **Undo** for the last scan for a minute, and a
+   code that will not scan can be typed in (keyboard button, see *Manual entry*).
+   When the event has stations, the scanner picks theirs at the top.
+4. **Dashboard**: section and scan counters (today), updated live, with a
+   capacity bar for capped sections; clicking a section shows the double-scanned
+   codes with their UUIDs.
+
+Daily counters always cover the period since the last elapsed reset time —
+the reset happens exactly at the configured time, without a cron job. The reset
+time is read on the wall clock of the event's own **time zone** (set next to the
+reset time; new events start in the server's zone), so a server running in UTC
+resets a Berlin event at Berlin midnight. Days around daylight-saving changes
+are 23 or 25 hours long. Changing the reset time or zone moves the current day
+window (and a zone change also moves the validity windows), so the app asks for
+confirmation.
+
+Double-scan protection: the client ignores repeated reads of the same code
+for 6 s; the server repeats the same OK response within 5 s instead of
+counting it as a duplicate.
+
+## Roles and features
 
 | Role | Permissions |
 |---|---|
@@ -363,25 +470,27 @@ and can be switched at any time — on the login screen and in the
 account-switcher menu. Preferences are stored per browser and apply
 instantly, without a page reload.
 
-## Performance
+## Operations
+
+### Performance
 
 Text-like responses above 1 KB (scripts, styles, JSON lists) are gzip-compressed (`compression`);
 files that are compressed already (xlsx, png, woff2) are not. Fonts are cached by browsers for a week
 and the vendored scripts for a day; the app's own files are revalidated on every load.
 
-## Vendored libraries
+### Vendored libraries
 
 `public/vendor/` holds the browser copies of jsQR, JSZip and qrcode-generator (the app has no
 build step). They are copied from `node_modules`: after `bun update` run `bun run vendor` to refresh
 them; `bun run vendor -- --check` only reports. The test suite fails when a copy has drifted.
 
-## Health check
+### Health check
 
 `GET /healthz` needs no login and answers `{"status":"ok","version":"…","uptime":<seconds>}` (HTTP 200, never
 cached), or `{"status":"error"}` with HTTP 503 when the database does not answer a query. Point a
 load balancer or uptime monitor at it, e.g. `curl -fsS http://127.0.0.1:3000/healthz`.
 
-## Backups
+### Backups
 
 `bun run backup` (or `node server/backup.js [dir] [--keep N]`) copies the database while the
 app keeps running, as `tessera-YYYYMMDD-HHMMSS.db` (UTC) into `dir`, else `$BACKUP_DIR`, else
@@ -392,7 +501,7 @@ file 0600). Under systemd, `deploy/tessera-backup.timer` runs it every night at 
 header of `deploy/tessera-backup.service` for installation and for restoring); copy the files off
 the machine as well, a backup on the same disk does not survive losing the disk.
 
-## Releases and updates
+### Releases and updates
 
 **Cutting a release** (maintainer, on their own machine, not on the server):
 
@@ -414,7 +523,7 @@ which runs the tests again and publishes the GitHub release.
 
 ```sh
 sudo /opt/tessera/deploy/update.sh               # the latest GitHub release
-sudo /opt/tessera/deploy/update.sh v1.6.0        # a given release; --force reinstalls the same version
+sudo /opt/tessera/deploy/update.sh v1.7.0        # a given release; --force reinstalls the same version
 sudo /opt/tessera/deploy/update.sh --rollback    # back to the previous version and database
 ```
 
@@ -457,59 +566,25 @@ The first install still follows the rsync steps in the header of
 example:
 
 ```sh
-curl -fsSLo /tmp/update.sh https://raw.githubusercontent.com/v3rm1n0/Tessera/v1.6.0/deploy/update.sh
-sudo bash /tmp/update.sh v1.6.0
+curl -fsSLo /tmp/update.sh https://raw.githubusercontent.com/v3rm1n0/Tessera/v1.7.0/deploy/update.sh
+sudo bash /tmp/update.sh v1.7.0
 ```
 
 From then on the installed copy in `/opt/tessera/deploy/` is used.
 
-## Flow
+### Owner password recovery
 
-1. Sign in as Owner → **Administration**: create an event (or copy one), create
-   accounts, assign them.
-2. As Event Admin: create sections (with color, and optionally a capacity and a
-   validity window) and optionally subsections, add scanner stations if wanted,
-   generate UUIDs per level (or import named codes from a sheet), design the
-   admission card once and export the
-   cards (all, or one section) as a PNG ZIP or print-ready PDF sheets, export
-   UUIDs as Excel, set the reset time (default 00:00) and time zone.
-3. Scanners open **Scan** on their phone: the camera scans (a torch button where
-   the phone has one, the screen stays awake, and the camera restarts by itself
-   when it was lost), feedback is:
-   - **OK** (green) with the section's running scan number and the holder's name,
-     if the code has one
-   - **Duplicate** (orange) with the code, and who scanned it first and when
-   - **Revoked** (purple) for a blocked code; nothing is recorded
-   - **Full** when the section reached its capacity; nothing is recorded (see
-     *Capacity limits*)
-   - **Not yet valid** / **Expired** outside the validity window, with the time
-     that applies; nothing is recorded (see *Validity windows*)
-   - **Error** (red) for an unknown/invalid code
-   - **Queued, not verified** when the request did not get through; the scan is
-     kept on the phone and uploaded later (see *Offline scan queue*; a banner also
-     shows while the device is offline)
-   - **No connection** (grey) only on a device that cannot queue scans; nothing is
-     recorded, scan again
+The credentials are only printed on the very first start (on the server:
+`journalctl -u tessera | grep -A3 'Owner account'`). Reset at any time
+with:
 
-   A bar above the buttons offers **Undo** for the last scan for a minute, and a
-   code that will not scan can be typed in (keyboard button, see *Manual entry*).
-   When the event has stations, the scanner picks theirs at the top.
-4. **Dashboard**: section and scan counters (today), updated live, with a
-   capacity bar for capped sections; clicking a section shows the double-scanned
-   codes with their UUIDs.
+```sh
+node server/reset-owner.js [new-password]                # locally
+DATA_DIR=/var/lib/tessera node server/reset-owner.js   # on the server (sudo)
+```
 
-Daily counters always cover the period since the last elapsed reset time —
-the reset happens exactly at the configured time, without a cron job. The reset
-time is read on the wall clock of the event's own **time zone** (set next to the
-reset time; new events start in the server's zone), so a server running in UTC
-resets a Berlin event at Berlin midnight. Days around daylight-saving changes
-are 23 or 25 hours long. Changing the reset time or zone moves the current day
-window (and a zone change also moves the validity windows), so the app asks for
-confirmation.
-
-Double-scan protection: the client ignores repeated reads of the same code
-for 6 s; the server repeats the same OK response within 5 s instead of
-counting it as a duplicate.
+Without an argument a random password is generated and printed. Existing
+owner sessions are logged out in the process.
 
 ## API (overview)
 
@@ -563,20 +638,6 @@ web UI translates the `code` into the selected language.
 Downloads and the card background are fetched with the bearer token and handed
 to the browser from an in-memory blob, so the token never appears in a URL; all
 calls authenticate via the bearer token or the session cookie.
-
-## Owner password recovery
-
-The credentials are only printed on the very first start (on the server:
-`journalctl -u tessera | grep -A3 'Owner account'`). Reset at any time
-with:
-
-```sh
-node server/reset-owner.js [new-password]                # locally
-DATA_DIR=/var/lib/tessera node server/reset-owner.js   # on the server (sudo)
-```
-
-Without an argument a random password is generated and printed. Existing
-owner sessions are logged out in the process.
 
 ## Tests
 
