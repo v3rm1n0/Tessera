@@ -281,6 +281,9 @@ function resetPanel(user) {
 
 const AUDIT_PAGE = 25;
 
+// survives the re-render after generating, so other count inputs keep what was typed
+const codeCounts = new Map();
+
 /** Newest-first list of administrative actions with a "load more" button. */
 async function activityBlock() {
   const list = el('div', { class: 'list' });
@@ -390,7 +393,9 @@ async function eventBlock(reload) {
 
   // reusable count + generate-codes control
   function uuidGen(url, body) {
-    const count = el('input', { type: 'number', min: '1', max: '10000', value: '50', class: 'count-input', 'aria-label': t('admin.codeCount') });
+    const key = url + JSON.stringify(body);
+    const count = el('input', { type: 'number', min: '1', max: '10000', value: codeCounts.get(key) ?? '50', class: 'count-input', 'aria-label': t('admin.codeCount') });
+    count.addEventListener('input', () => codeCounts.set(key, count.value));
     const btn = el('button', { class: 'btn sm', type: 'button' }, t('admin.genCodes'));
     btn.addEventListener('click', async () => {
       btn.disabled = true;
